@@ -241,9 +241,8 @@ func (s *server) play(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "主持人暂时无法回答。这次提问不计入次数，请稍后重试。")
 		return
 	}
-	reply := verdict.Reply
+	reply := verdictReplies[verdict.Verdict]
 	if verdict.Verdict == "solved" {
-		reply = "你猜中了关键真相！"
 		g.Outcome = "solved"
 	} else if len(g.History)/2+1 >= questionLimit {
 		g.Outcome = "limit"

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 )
 
 var models = []string{"openai/gpt-oss-120b", "openai/gpt-oss-20b"}
@@ -22,7 +21,16 @@ type message struct {
 
 type ruling struct {
 	Verdict string `json:"verdict"`
-	Reply   string `json:"reply"`
+}
+
+var verdictReplies = map[string]string{
+	"yes":        "是。",
+	"no":         "不是。",
+	"unknown":    "根据现有故事无法确定。",
+	"irrelevant": "这与真相无关。",
+	"rephrase":   "请把它改成一个可以用「是」或「不是」回答的问题。",
+	"partial":    "还没还原完整真相，可以继续推理。",
+	"solved":     "你猜中了关键真相！",
 }
 
 type pair struct {
@@ -130,14 +138,8 @@ func (g *groq) attempt(ctx context.Context, p pair, messages []message) (ruling,
 	if err := json.Unmarshal([]byte(response.Choices[0].Message.Content), &result); err != nil {
 		return ruling{}, err
 	}
-	result.Reply = strings.TrimSpace(result.Reply)
-	switch result.Verdict {
-	case "solved", "yes", "no", "irrelevant", "unknown", "rephrase":
-	default:
+	if _, ok := verdictReplies[result.Verdict]; !ok {
 		return ruling{}, errors.New("invalid verdict")
-	}
-	if result.Reply == "" || utf8.RuneCountInString(result.Reply) > 240 {
-		return ruling{}, errors.New("invalid reply")
 	}
 	return result, nil
 }

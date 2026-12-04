@@ -64,7 +64,10 @@ func TestQuestionLimitAndPrivateAnswer(t *testing.T) {
 			if len(messages) > 100 {
 				t.Fatal("long transcript was not bounded")
 			}
-			return ruling{"unknown", "无法确定。"}, nil
+			if messages[len(messages)-1].Content == "完整推理" {
+				return ruling{"solved"}, nil
+			}
+			return ruling{"unknown"}, nil
 		},
 	}
 	app := s.handler()
@@ -87,6 +90,10 @@ func TestQuestionLimitAndPrivateAnswer(t *testing.T) {
 	if start.Token == "" || start.Answer != "" || start.Limit != 100 {
 		t.Fatalf("unexpected start: %+v", start)
 	}
+	solved := call("/api/chat", start.Token, "完整推理", 200)
+	if solved.Outcome != "solved" || solved.Answer != "保密汤底" || len(solved.History) != 2 {
+		t.Fatal("solved verdict did not reveal the answer on the same turn")
+	}
 	token := start.Token
 	call("/api/game", token+"a", "", 404)
 	for turn := 1; turn <= 100; turn++ {
@@ -100,6 +107,9 @@ func TestQuestionLimitAndPrivateAnswer(t *testing.T) {
 		token = v.Token
 		if len(v.History) != 2*turn {
 			t.Fatalf("wrong history length at turn %d", turn)
+		}
+		if v.History[len(v.History)-1].Content != "根据现有故事无法确定。" {
+			t.Fatal("host response did not use the fixed verdict text")
 		}
 		if turn < 100 && (v.Answer != "" || v.Outcome != "") {
 			t.Fatal("game ended before the limit")

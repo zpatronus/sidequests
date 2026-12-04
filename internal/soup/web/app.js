@@ -62,7 +62,7 @@ async function run(label, action) {
   busy = true;
   $('status').textContent = label;
   $('error').hidden = true;
-  start.disabled = surrender.disabled = $('send').disabled = question.disabled = true;
+  start.disabled = surrender.disabled = $('send').disabled = true;
   try {
     return await action();
   } catch (error) {
@@ -71,7 +71,7 @@ async function run(label, action) {
   } finally {
     busy = false;
     $('status').textContent = '';
-    start.disabled = surrender.disabled = $('send').disabled = question.disabled = false;
+    start.disabled = surrender.disabled = $('send').disabled = false;
   }
 }
 
@@ -103,11 +103,19 @@ question.addEventListener('keydown', event => {
 
 form.onsubmit = async event => {
   event.preventDefault();
-  const text = question.value.trim();
+  if (busy) return;
+  const draft = question.value;
+  const text = draft.trim();
+  question.focus({preventScroll: true});
   if (!text) return;
+  question.value = '';
   await run('主持人正在思考…', async () => {
-    render(await request('chat', {question: text}));
-    question.value = '';
+    try {
+      render(await request('chat', {question: text}));
+    } catch (error) {
+      if (!question.value) question.value = draft;
+      throw error;
+    }
   });
 };
 
