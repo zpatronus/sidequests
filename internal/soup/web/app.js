@@ -95,6 +95,12 @@ surrender.onclick = async () => {
   await run('正在揭晓…', async () => render(await request('surrender')));
 };
 
+question.addEventListener('keydown', event => {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  form.requestSubmit();
+});
+
 form.onsubmit = async event => {
   event.preventDefault();
   const text = question.value.trim();
