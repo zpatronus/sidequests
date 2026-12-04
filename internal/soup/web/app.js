@@ -98,11 +98,15 @@ surrender.onclick = async () => {
 question.addEventListener('keydown', event => {
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
   event.preventDefault();
-  form.requestSubmit();
+  if (!event.repeat) void sendQuestion();
 });
 
-form.onsubmit = async event => {
+form.onsubmit = event => {
   event.preventDefault();
+  void sendQuestion();
+};
+
+async function sendQuestion() {
   if (busy) return;
   const draft = question.value;
   const text = draft.trim();
@@ -112,12 +116,15 @@ form.onsubmit = async event => {
   await run('主持人正在思考…', async () => {
     try {
       render(await request('chat', {question: text}));
+      if (!form.hidden && document.activeElement === question) {
+        question.scrollIntoView({block: 'nearest'});
+      }
     } catch (error) {
       if (!question.value) question.value = draft;
       throw error;
     }
   });
-};
+}
 
 const savedToken = getSavedToken();
 if (savedToken) {
