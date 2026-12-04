@@ -116,14 +116,14 @@ async function sendQuestion() {
   await run('主持人正在思考…', async () => {
     try {
       render(await request('chat', {question: text}));
-      if (!form.hidden && document.activeElement === question) {
-        question.scrollIntoView({block: 'nearest'});
-      }
     } catch (error) {
       if (!question.value) question.value = draft;
       throw error;
     }
   });
+  if (!form.hidden) {
+    question.focus();
+  }
 }
 
 const savedToken = getSavedToken();

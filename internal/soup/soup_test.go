@@ -67,6 +67,12 @@ func TestQuestionLimitAndPrivateAnswer(t *testing.T) {
 			if messages[len(messages)-1].Content == "完整推理" {
 				return ruling{"solved"}, nil
 			}
+			if messages[len(messages)-1].Content == "是甲说的还是乙说的？" {
+				if strings.HasPrefix(messages[0].Content, victoryPrompt) {
+					return ruling{"partial"}, nil
+				}
+				return ruling{"solved"}, nil
+			}
 			return ruling{"unknown"}, nil
 		},
 	}
@@ -89,6 +95,11 @@ func TestQuestionLimitAndPrivateAnswer(t *testing.T) {
 	start := call("/api/start", "", "", 201)
 	if start.Token == "" || start.Answer != "" || start.Limit != 100 {
 		t.Fatalf("unexpected start: %+v", start)
+	}
+	unconfirmed := call("/api/chat", start.Token, "是甲说的还是乙说的？", 200)
+	if unconfirmed.Outcome != "" || unconfirmed.Answer != "" || len(unconfirmed.History) != 2 ||
+		unconfirmed.History[1].Content != verdictReplies["partial"] {
+		t.Fatal("unconfirmed victory ended the game or revealed the answer")
 	}
 	solved := call("/api/chat", start.Token, "完整推理", 200)
 	if solved.Outcome != "solved" || solved.Answer != "保密汤底" || len(solved.History) != 2 {

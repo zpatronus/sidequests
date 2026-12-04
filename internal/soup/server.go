@@ -237,6 +237,19 @@ func (s *server) play(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	verdict, err := s.judge(ctx, messages)
+	if err == nil && verdict.Verdict == "solved" {
+		review := []message{{"system", victoryPrompt + "\n\n本局权威资料：\n" + string(facts)}}
+		for _, entry := range messages[1:] {
+			if entry.Role == "user" {
+				review = append(review, entry)
+			}
+		}
+		var checked ruling
+		checked, err = s.judge(ctx, review)
+		if checked.Verdict != "solved" {
+			verdict.Verdict = "partial"
+		}
+	}
 	if err != nil {
 		fail(w, 503, "主持人暂时无法回答。这次提问不计入次数，请稍后重试。")
 		return
