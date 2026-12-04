@@ -21,6 +21,7 @@ import (
 	"github.com/zpatronus/sidequests/internal/offercall"
 	"github.com/zpatronus/sidequests/internal/roomdb"
 	"github.com/zpatronus/sidequests/internal/secrethitler"
+	"github.com/zpatronus/sidequests/internal/soup"
 	"github.com/zpatronus/sidequests/internal/undercover"
 )
 
@@ -72,6 +73,10 @@ func mountGames(magic, hitler http.Handler, databaseSize func() (int64, error)) 
 		http.Redirect(w, r, "/secret-hitler/", http.StatusMovedPermanently)
 	})
 	mux.Handle("/secret-hitler/", http.StripPrefix("/secret-hitler", hitler))
+	mux.HandleFunc("GET /soup", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/soup/", http.StatusMovedPermanently)
+	})
+	mux.Handle("/soup/", http.StripPrefix("/soup", soup.Handler(os.Getenv("GROQ_LLM_API_KEYS"), os.Getenv("SOUP_SESSION_SECRET"))))
 	mux.Handle("/offer-call/", http.StripPrefix("/offer-call", offercall.Handler(os.Getenv("OFFER_CALL_SUPABASE_URL"), os.Getenv("OFFER_CALL_SUPABASE_SECRET_KEY"))))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok\n")) })
 	files, _ := fs.Sub(web, "web")

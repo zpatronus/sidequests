@@ -90,3 +90,11 @@ Offer Call payroll presets adapt the [city-salary payroll reference](https://git
 ## Machine dashboard
 
 The unlisted `/dashboard` refreshes system, process, and network readings every five seconds. On Linux it reads the interfaces visible to the service. To include interface IP and MAC addresses, set `DASHBOARD_PASSWORD` on the server, restart, and sign in over HTTPS with username `dashboard` and that password. Setting the password protects both the dashboard page and its metrics route.
+
+## 海龟汤
+
+Visit `/soup/` for a solo Chinese lateral-thinking game with a 100-question limit. Set `GROQ_LLM_API_KEYS` on the server to a JSON array, for example `'["key-one","key-two"]'` in a shell. A single key or a comma/newline-separated list also works. Configure free-plan Groq projects to stay within the free tier.
+
+The server rotates the starting key per question, tries GPT-OSS 120B first, and falls back to GPT-OSS 20B if needed. A failed key/model pair is skipped for five minutes. Failed questions don't spend a turn. Groq quotas are organization-wide and keys in the same organization can share limits.
+
+The Go app embeds [the curated puzzle CSV](internal/soup/turtle.csv). The [raw datasets](internal/soup/source/) are kept alongside it. Puzzle sources are [Haiguitang](https://huggingface.co/datasets/neurostellar/haiguitang) and [TurtleBench](https://github.com/mazzzystar/TurtleBench). The browser holds an authenticated, encrypted game token for up to six hours. The Go server stores no game sessions. Set the optional `SOUP_SESSION_SECRET` to a stable, random secret to keep tokens valid across Groq key changes. Without it, the encryption key is derived from the configured Groq key set.

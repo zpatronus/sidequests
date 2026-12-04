@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#172820">
+<title>海龟汤 · Sidequests</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="site-header"><a href="/">← Sidequests</a><span>情境推理游戏</span></header>
+<main>
+  <section class="intro">
+    <h1>海龟<span>汤</span></h1>
+    <p>读一段离奇的故事，用是非问题拼出背后的真相。</p>
+  </section>
+  <div class="table">
+    <aside class="case">
+      <div class="case-label"><h2>汤面</h2><span id="counter" hidden></span></div>
+      <p id="surface">开一碗汤，看看这次有什么谜题。</p>
+      <div class="case-actions">
+        <button id="start" class="primary" type="button">开一碗汤</button>
+        <button id="surrender" type="button" hidden>揭晓汤底</button>
+      </div>
+      <details>
+        <summary>怎么玩</summary>
+        <p>一次问一个可以判断对错的问题，例如「他认识死者吗？」。主持人会根据故事回答。想通之后，直接说出你对整个故事的解释。每局最多 100 问。</p>
+      </details>
+    </aside>
+    <section class="conversation" aria-labelledby="questions-title">
+      <div class="conversation-heading"><h2 id="questions-title">提问记录</h2><span id="status" role="status"></span></div>
+      <p id="empty">你的问题和主持人的回答会显示在这里。</p>
+      <ol id="history" aria-label="问答"></ol>
+      <section id="result" class="result" hidden>
+        <h3 id="result-title"></h3>
+        <p id="answer"></p>
+      </section>
+      <form id="question-form" hidden>
+        <label for="question">你的问题或完整推理</label>
+        <div class="compose"><textarea id="question" rows="2" maxlength="240" required placeholder="例如：这件事发生在室内吗？"></textarea><button id="send" class="primary" type="submit">发送</button></div>
+      </form>
+      <p id="error" role="alert" hidden></p>
+    </section>
+  </div>
+</main>
+<dialog id="confirm">
+  <form method="dialog">
+    <h2 id="confirm-title"></h2>
+    <div class="case-actions"><button value="cancel" autofocus>取消</button><button value="yes" class="primary">确认</button></div>
+  </form>
+</dialog>
+</body>
+</html>
