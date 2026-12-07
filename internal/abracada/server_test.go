@@ -138,6 +138,9 @@ func TestRoomPrivacyLifecycleAndExpiry(t *testing.T) {
 	if stream.Header().Get("Content-Type") != "text/event-stream" || len(s.rooms[code].listeners) != 0 {
 		t.Fatal("stream headers or cleanup failed")
 	}
+	if !strings.Contains(stream.Body.String(), fmt.Sprintf(`"online":{%q:true}`, hostID)) {
+		t.Fatal("stream did not report the connected player as online")
+	}
 	if strings.Contains(stream.Body.String(), `"tablets":[`) {
 		t.Fatal("private tablets leaked into SSE")
 	}

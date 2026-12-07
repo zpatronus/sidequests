@@ -127,6 +127,13 @@ async function retryRequest(url,options,fetcher,deadline){
 // PIN changes use the same feedback, with credentials supplied by the room login form.
 window.abracadaUpdatePIN=(data,fetcher)=>api('pin',data,{fetcher});
 
+let presenceRoom, onlinePlayers;
+function updatePlayerPresence(card){
+ const online=presenceRoom===room?.code&&onlinePlayers;
+ const offline=Boolean(online&&!card.hasAttribute('data-bot')&&!Object.hasOwn(online,card.dataset.player??card.dataset.lobbyPlayer));
+ card.toggleAttribute('data-offline',offline);
+}
+
 function clearConnectionTimers(){
  clearTimeout(disconnectTimer);
  clearTimeout(reconnectTimer);
@@ -175,8 +182,11 @@ function connect(){
  watchDisconnect();
  source.onmessage=e=>{
   if(!current())return;
-  const next=JSON.parse(e.data);
+  const {online,...next}=JSON.parse(e.data);
   if(!connected())return;
+  presenceRoom=activeCode;
+  onlinePlayers=online;
+  document.querySelectorAll('.seat[data-player],.lobby-seat[data-lobby-player]').forEach(updatePlayerPresence);
   if(!busy)render(next);
  };
  source.addEventListener('reaction',event=>{if(current())showReaction(JSON.parse(event.data))});
@@ -469,7 +479,7 @@ function waitForRoll(event,gameID){
  if(latest?.game?.id===gameID&&latest.game.events.some(e=>e.id===event.id&&e.roll>0))return Promise.resolve(latest);
  return new Promise(resolve=>{rollWaiter={gameID,eventID:event.id,resolve};});
 }
-function renderNow(next){const callout=$('cast-stage');if(callout?.hidden&&callout.parentElement!==document.body)document.body.append(callout);const encoded=JSON.stringify(next);if(encoded===snapshot)return;if(room?.code!==next.code||room?.game?.id!==next.game?.id)cancelEmojiGesture();if(room?.code!==next.code||room?.game?.id!==next.game?.id||room?.game?.step!==next.game?.step){$('confirm-dialog').close();pending=null;}if(room?.code!==next.code||room?.game?.id!==next.game?.id||room?.game?.round!==next.game?.round){$('tablets-dialog').close();$('owl-dialog').close();}snapshot=encoded;room=next;$('entry').hidden=true;$('room').hidden=false;$('room-code').textContent='魔法桌 '+room.code;$('lobby').hidden=!!room.game;$('game').hidden=!room.game;$('phase-title').textContent=room.game?'出包魔法师':'等待魔法师';if(!room.game){$('lobby-count').textContent=(room.members.length+room.bots)+' / 6';const lobbyPeople=room.members.concat(Array.from({length:room.bots},(_,i)=>({id:'preview-'+i,name:['星尘学徒','苔藓术士','月光使者','迷雾巫师','琥珀法师'][i],bot:true})));$('lobby-seats').replaceChildren(...lobbyPeople.map((p,i)=>{const c=el('article',undefined,'lobby-seat');c.append(el('span',String(i+1).padStart(2,'0'),'lobby-index'),el('h3',p.name),el('span',p.bot?'机器人':p.id===room.host?'房主':'','lobby-role'));return c}));$('bots').replaceChildren(...Array.from({length:6},(_,count)=>{const button=el('button',String(count));button.type='button';button.disabled=room.you!==room.host||count>6-room.members.length;button.setAttribute('aria-pressed',String(count===room.bots));button.onclick=()=>act('bots',{count});return button}));$('start').hidden=room.you!==room.host;$('mode-note').textContent=room.members.length+room.bots===6?'六人扩展 · 43 个魔法石 · 5 个秘法石板':'标准玩法 · 36 个魔法石';return}
+function renderNow(next){const callout=$('cast-stage');if(callout?.hidden&&callout.parentElement!==document.body)document.body.append(callout);const encoded=JSON.stringify(next);if(encoded===snapshot)return;if(room?.code!==next.code||room?.game?.id!==next.game?.id)cancelEmojiGesture();if(room?.code!==next.code||room?.game?.id!==next.game?.id||room?.game?.step!==next.game?.step){$('confirm-dialog').close();pending=null;}if(room?.code!==next.code||room?.game?.id!==next.game?.id||room?.game?.round!==next.game?.round){$('tablets-dialog').close();$('owl-dialog').close();}snapshot=encoded;room=next;$('entry').hidden=true;$('room').hidden=false;$('room-code').textContent='魔法桌 '+room.code;$('lobby').hidden=!!room.game;$('game').hidden=!room.game;$('phase-title').textContent=room.game?'出包魔法师':'等待魔法师';if(!room.game){$('lobby-count').textContent=(room.members.length+room.bots)+' / 6';const lobbyPeople=room.members.concat(Array.from({length:room.bots},(_,i)=>({id:'preview-'+i,name:['星尘学徒','苔藓术士','月光使者','迷雾巫师','琥珀法师'][i],bot:true})));$('lobby-seats').replaceChildren(...lobbyPeople.map((p,i)=>{const c=el('article',undefined,'lobby-seat');c.dataset.lobbyPlayer=p.id;c.toggleAttribute('data-bot',p.bot);updatePlayerPresence(c);c.append(el('span','离线','player-offline'));c.append(el('span',String(i+1).padStart(2,'0'),'lobby-index'),el('h3',p.name),el('span',p.bot?'机器人':p.id===room.host?'房主':'','lobby-role'));return c}));$('bots').replaceChildren(...Array.from({length:6},(_,count)=>{const button=el('button',String(count));button.type='button';button.disabled=room.you!==room.host||count>6-room.members.length;button.setAttribute('aria-pressed',String(count===room.bots));button.onclick=()=>act('bots',{count});return button}));$('start').hidden=room.you!==room.host;$('mode-note').textContent=room.members.length+room.bots===6?'六人扩展 · 43 个魔法石 · 5 个秘法石板':'标准玩法 · 36 个魔法石';return}
 const g=room.game,own=g.players.find(p=>p.id===room.you);const tabletKey=currentTabletKey();if(knownTabletKey!==tabletKey){knownTabletKey=tabletKey;knownTablets=[];tabletRequest=null;}if(own.tablets>knownTablets.length)loadKnownTablets({background:true}).catch(()=>{});const by=id=>g.players.find(p=>p.id===id)?.name||'';if(gameID!==g.id){gameID=g.id;last=Math.max(0,...g.events.map(e=>e.id))}const ended=['round-end','finished'].includes(g.phase);$('round-label').textContent='第 '+g.round+' 轮';$('mode-label').textContent=g.players.length===6?'六人扩展':'标准玩法';$('turn-label').textContent=ended?'本轮结束':by(g.turn)+(g.turn===room.you?' · 轮到你':'');$('neighbors').textContent='你的左邻：'+by(own.left)+' · 右邻／下家：'+by(own.right);
 $('score-strip').replaceChildren(...g.players.map(p=>{const score=el('div',undefined,'score-entry'+(p.id===room.you?' is-you':''));score.append(el('span',p.name),el('strong',p.score),el('span','/ 8','score-goal'));return score}));
 renderSeats(g,by);if(!$('emoji-menu').hidden)positionEmojiMenu();
@@ -1123,6 +1133,7 @@ function renderSeats(g,by){
   const p=s.player;let card=existing.get(p.id);
   if(!card){
    card=el('article');card.dataset.player=p.id;
+   card.append(el('span','离线','player-offline'));
    const content=el('div',undefined,'seat-content'),title=el('div',undefined,'seat-title');
    title.append(el('h3'));
    if(p.id!==room.you)title.append(opponentEmojiButton(card));
@@ -1132,6 +1143,8 @@ function renderSeats(g,by){
   existing.delete(p.id);
   card.className='seat '+(s.offset===0?'self ':s.side==='opposite'?'opposite ':'')+(p.id===g.turn&&!['round-end','finished'].includes(g.phase)?'active':'');
   card.dataset.side=s.side;
+  card.toggleAttribute('data-bot',p.bot);
+  updatePlayerPresence(card);
   card.style.gridColumn=s.column;card.style.gridRow=s.row;card.style.setProperty('--x',s.x+'%');card.style.setProperty('--y',s.y+'%');
   const heading=card.querySelector('h3'),name=p.name+(p.id===room.you?' · 你':'');const headingKey=name+':'+p.tablets;if(heading.dataset.key!==headingKey){heading.replaceChildren(el('span',name,'player-name'));if(p.tablets>=1){const count=el('span','秘法石板 '+p.tablets,'player-tablets');count.setAttribute('aria-label',p.tablets+' 个秘法石板');heading.append(count)}heading.dataset.key=headingKey;}
   const health=card.querySelector('.life');

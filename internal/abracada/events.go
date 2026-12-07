@@ -67,14 +67,17 @@ func (s *server) events(w http.ResponseWriter, q *http.Request) {
 			return nil, false
 		}
 
-		data, _ := json.Marshal(r.view(id))
+		online := make(map[string]bool)
+		for _, token := range r.listeners {
+			if player := r.Tokens[token]; player != "" {
+				online[player] = true
+			}
+		}
+		data, _ := json.Marshal(struct {
+			roomView
+			Online map[string]bool `json:"online"`
+		}{r.view(id), online})
 		return data, true
-	}
-	data, authorized := snapshot()
-	if !authorized {
-		s.mu.Unlock()
-		fail(w, 403, "请先加入房间")
-		return
 	}
 	if len(r.listeners) >= 64 {
 		s.mu.Unlock()
@@ -82,17 +85,25 @@ func (s *server) events(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	if r.listeners == nil {
-		r.listeners = make(map[chan struct{}]struct{})
+		r.listeners = make(map[chan struct{}]string)
 	}
+	r.notify()
 	changes := make(chan struct{}, 1)
-	r.listeners[changes] = struct{}{}
+	r.listeners[changes] = credential
 	if r.reactions == nil {
 		r.reactions = make(map[chan reaction]struct{})
 	}
 	reactions := make(chan reaction, 24)
 	r.reactions[reactions] = struct{}{}
+	data, _ := snapshot()
 	s.mu.Unlock()
-	defer func() { s.mu.Lock(); delete(r.listeners, changes); delete(r.reactions, reactions); s.mu.Unlock() }()
+	defer func() {
+		s.mu.Lock()
+		delete(r.listeners, changes)
+		delete(r.reactions, reactions)
+		r.notify()
+		s.mu.Unlock()
+	}()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Accel-Buffering", "no")

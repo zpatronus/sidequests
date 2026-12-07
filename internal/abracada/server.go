@@ -31,7 +31,7 @@ type room struct {
 	LobbyVersion   int
 	Game           *game
 	Active         time.Time
-	listeners      map[chan struct{}]struct{}
+	listeners      map[chan struct{}]string
 	worker         bool
 	reactions      map[chan reaction]struct{}
 }
