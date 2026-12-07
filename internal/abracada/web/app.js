@@ -7,7 +7,7 @@ if (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
 const $=id=>document.getElementById(id),names=['远古巨龙','黑暗幽灵','甜蜜的梦','猫头鹰','闪电风暴','冰晶术','火球术','治疗药水'],arts=['dragon','ghost','dream','owl','storm','ice','fire','potion'],effects=['其他所有人失去骰子点数生命','其他人失去1生命，自己恢复1','恢复骰子点数生命','拿取一个秘法石板','左右邻各失去1生命','左邻失去1生命','右邻失去1生命','恢复1生命'];let room,stream,busy=false,last=0,gameID='',pending,snapshot='',owlKey='',knownTablets=[],knownTabletKey='',tabletRequest=null;
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e},img=a=>{const e=el('img');e.src='/abracada/art/'+a+'.svg';e.alt='';return e},code=()=>location.hash.slice(1).toUpperCase();
 function message(s=''){$('message').textContent=s;$('message').hidden=!s}
-const requestTimeout=10_000;
+const requestTimeout=40_000;
 const attemptTimeout=3_000;
 const reconnectInterval=3_000;
 let requestInFlight=false, disconnectTimer, reconnectTimer, resumeInFlight=false;
@@ -66,7 +66,7 @@ async function api(action,data,{background=false,fetcher=fetch,before}={}){
    timer=setTimeout(()=>{
     reject(Error('请求超时'));
     deadline.abort();
-    askReload('请求超时','服务器 10 秒内未响应。请重新加载页面，确认刚才的操作是否已生效。');
+    askReload('请求超时','服务器 40 秒内未响应。请重新加载页面，确认刚才的操作是否已生效。');
    },requestTimeout);
   });
   const options=data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{cache:'no-store'};
@@ -135,7 +135,7 @@ function watchDisconnect(){
  if(!room||document.hidden)return;
  $('connection').textContent='正在重新连接…';
  disconnectTimer??=setTimeout(()=>{
-  if(room&&!document.hidden)askReload('实时连接已断开','实时连接已断开 10 秒。你可以重新加载页面，或等待自动重连。','connection');
+  if(room&&!document.hidden)askReload('实时连接已断开','实时连接已断开 40 秒。你可以重新加载页面，或等待自动重连。','connection');
  },requestTimeout);
  reconnectTimer??=setTimeout(()=>{
   reconnectTimer=undefined;
@@ -195,7 +195,13 @@ async function act(action,extra={}){
   if(action!=='leave'||!succeeded)connect();
  }
 }
-function confirm(title,fn,label='确认施法',effect=''){if(requestInFlight||reloadDialog.open)return;$('confirm-body').textContent=effect;$('confirm-title').textContent=title;$('confirm-accept').textContent=label;pending=fn;$('confirm-dialog').showModal()}
+function confirm(title,fn,label='确认施法',effect='',endTurn=false){if(requestInFlight||reloadDialog.open)return;$('confirm-dialog').toggleAttribute('data-end-turn',endTurn);$('confirm-body').textContent=effect;$('confirm-title').textContent=title;$('confirm-accept').textContent=label;pending=fn;$('confirm-dialog').showModal()}
+$('confirm-dialog').addEventListener('keydown',event=>{
+ if(!event.currentTarget.hasAttribute('data-end-turn')||event.key.toLowerCase()!=='s'||
+  event.repeat||event.isComposing||event.ctrlKey||event.altKey||event.metaKey)return;
+ event.preventDefault();
+ $('confirm-accept').click();
+});
 $('confirm-accept').onclick=()=>{const f=pending;$('confirm-dialog').close();f?.()};for(const id of ['confirm-close','confirm-cancel'])$(id).onclick=()=>$('confirm-dialog').close();for(const kind of ['rules','tablets']){$(kind+'-close').onclick=()=>$(kind+'-dialog').close()}$('rules-open').onclick=()=>$('rules-dialog').showModal();
 try{$('name').value=localStorage.getItem('abr-name')||'';}catch{}
 $('entry-form').onsubmit=async e=>{e.preventDefault();try{const nickname=$('name').value.trim();const next=await api(e.submitter?.dataset.entry||'create',{name:nickname,code:$('code').value.trim()});try{localStorage.setItem('abr-name',nickname);}catch{}location.hash=next.code;render(next);connect()}catch(e){message(e.message)}};
@@ -457,7 +463,7 @@ renderSeats(g,by);if(!$('emoji-menu').hidden)positionEmojiMenu();
 $('secret-count').textContent='中央剩余 '+g.secrets.filter(Boolean).length+' 个 · 你持有 '+own.tablets+' 个';$('round-result').hidden=!ended;$('result-title').textContent=g.phase==='finished'?'全场赢家：'+g.winners.map(by).join('、'):'本轮结束';$('round-result').querySelector('.eyebrow').textContent=g.phase==='finished'?'游戏结束':'本轮结算';$('result-reason').textContent=g.phase==='finished'?'最后一轮：'+g.reason:g.reason;const resultKey=g.id+':'+g.round+':'+g.phase;if(ended&&$('round-result').dataset.resultKey!==resultKey){$('round-result').dataset.resultKey=resultKey;$('round-result').classList.remove('collapsed');$('result-toggle').textContent='收起结算';$('result-toggle').setAttribute('aria-expanded','true');}$('scoreboard').replaceChildren(...g.players.map(p=>el('div',p.name+' · 本轮 +'+p.gain+' · 累计 '+p.score+' 分')));$('next-round').textContent=g.phase==='finished'?'重新开局':'下一轮';$('next-round').hidden=room.you!==room.host;$('next-wait').textContent=room.you===room.host?'':'等待房主继续';$('history').replaceChildren(...g.events.slice().reverse().map(e=>el('li','第 '+e.round+' 轮 · '+e.text)));
 for(const e of g.events){if(e.id<=last)continue;last=e.id;if(e.kind==='cast')animateCast(e)}}
 $('start').onclick=()=>act('start');
-$('end-turn').onclick=()=>confirm('结束回合并补牌？',()=>act('end'),'结束回合');
+$('end-turn').onclick=()=>confirm('结束回合并补牌？',()=>act('end'),'结束回合','',true);
 $('next-round').onclick=()=>act(room.game.phase==='finished'?'reset':'next');
 $('invite').onclick=async()=>{
  try{await navigator.clipboard.writeText(location.href);message('邀请链接已复制');}
