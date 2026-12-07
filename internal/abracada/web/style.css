@@ -256,3 +256,21 @@ body,button,input,a{font-variant-emoji:text}a,button,.arrow,.asterisk{font-famil
 .native-emoji :is(.emoji-choice,.floating-emoji) {
   font-family: "Apple Color Emoji", "Abracada Color Emoji", sans-serif;
 }
+
+.spell-shortcuts {display:none}
+@media (min-width:1100px) {
+  .action-panel:has(#spell-buttons:not([hidden])) .spell-shortcuts {
+    display:inline;
+    margin-right:auto;
+    color:var(--muted);
+    font-size:12px;
+  }
+  .spell-shortcuts kbd {
+    padding:1px 4px;
+    border:1px solid var(--line);
+    border-radius:3px;
+    color:var(--ink);
+    font:inherit;
+    font-family:monospace;
+  }
+}

@@ -200,13 +200,14 @@ $('confirm-accept').onclick=()=>{const f=pending;$('confirm-dialog').close();f?.
 try{$('name').value=localStorage.getItem('abr-name')||'';}catch{}
 $('entry-form').onsubmit=async e=>{e.preventDefault();try{const nickname=$('name').value.trim();const next=await api(e.submitter?.dataset.entry||'create',{name:nickname,code:$('code').value.trim()});try{localStorage.setItem('abr-name',nickname);}catch{}location.hash=next.code;render(next);connect()}catch(e){message(e.message)}};
 const spellPreview=$('spell-preview');
-let spellAnchor=null,spellPreviewTimer;
+let spellAnchor=null,spellPreviewTimer,keyboardSpell=null;
 
 function closeSpellPreview(restoreFocus=false){
  clearTimeout(spellPreviewTimer);
  spellPreview.hidden=true;
  const anchor=spellAnchor;
  spellAnchor=null;
+ keyboardSpell=null;
  anchor?.setAttribute('aria-expanded','false');
  if(restoreFocus&&anchor?.isConnected)anchor.focus();
 }
@@ -269,7 +270,33 @@ document.addEventListener('focusin',event=>{
  if(spellAnchor&&!spellPreview.contains(event.target)&&!spellAnchor.contains(event.target))closeSpellPreview();
 });
 document.addEventListener('keydown',event=>{
- if(event.key==='Escape'&&spellAnchor)closeSpellPreview(spellPreview.contains(document.activeElement));
+ if(event.key==='Escape'&&spellAnchor){closeSpellPreview(spellPreview.contains(document.activeElement));return}
+ if(event.repeat||event.defaultPrevented||event.isComposing||event.ctrlKey||event.metaKey||event.altKey||
+  event.target.closest?.('input,textarea,select,[contenteditable]')||document.querySelector('dialog[open]'))return;
+ const g=room?.game;
+ if(!g||g.turn!==room.you||g.phase!=='playing'||busy||requestInFlight||presentationActive||
+  $('room').hidden||$('action-panel').hidden||!$('emoji-wheel').hidden||!$('emoji-menu').hidden)return;
+ if(event.key.toLowerCase()==='s'){
+  if(!$('end-turn').disabled){
+   event.preventDefault();
+   closeSpellPreview();
+   $('end-turn').click();
+  }
+  return;
+ }
+ if(!/^[1-8]$/.test(event.key))return;
+ const button=$('spell-buttons').querySelector('[data-spell="'+event.key+'"]');
+ if(!button||button.disabled)return;
+ event.preventDefault();
+ if(keyboardSpell===button&&spellAnchor===button&&!spellPreview.hidden){
+  $('spell-preview-cast').click();
+  return;
+ }
+ openSpellPreview(button,g,Number(event.key)-1);
+ if(spellAnchor===button){
+  keyboardSpell=button;
+  $('spell-preview-cast').focus();
+ }
 });
 
 function spellButton(g,name,index){
