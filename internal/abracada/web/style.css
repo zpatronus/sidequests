@@ -252,3 +252,7 @@ body,button,input,a{font-variant-emoji:text}a,button,.arrow,.asterisk{font-famil
   .seat[data-side="left"] .seat-title {justify-content:flex-end}
   .seat[data-side="right"] .seat-title {flex-direction:row-reverse;justify-content:flex-end}
 }
+
+.native-emoji :is(.emoji-choice,.floating-emoji) {
+  font-family: "Apple Color Emoji", "Abracada Color Emoji", sans-serif;
+}
