@@ -10,6 +10,8 @@ function message(s=''){$('message').textContent=s;$('message').hidden=!s}
 const requestTimeout=40_000;
 const attemptTimeout=3_000;
 const reconnectInterval=3_000;
+const refreshAfterDisconnect=10_000;
+let connectedRoom=null,disconnectedAt=null;
 let requestInFlight=false, disconnectTimer, reconnectTimer, resumeInFlight=false;
 const reloadDialog=$('reload-dialog');
 const loadingDialog=$('request-loading');
@@ -133,6 +135,7 @@ function clearConnectionTimers(){
 }
 function watchDisconnect(){
  if(!room||document.hidden)return;
+ if(connectedRoom===room.code)disconnectedAt??=Date.now();
  $('connection').textContent='正在重新连接…';
  disconnectTimer??=setTimeout(()=>{
   if(room&&!document.hidden)askReload('实时连接已断开','实时连接已断开 40 秒。你可以重新加载页面，或等待自动重连。','connection');
@@ -143,6 +146,7 @@ function watchDisconnect(){
  },reconnectInterval);
 }
 function stopConnection(){
+ if(stream&&room?.code===connectedRoom)disconnectedAt??=Date.now();
  stream?.close();
  stream=null;
  clearConnectionTimers();
@@ -155,14 +159,24 @@ function connect(){
  const current=()=>source===stream&&room?.code===activeCode;
  const connected=()=>{
   clearConnectionTimers();
+  const refresh=activeCode===connectedRoom&&disconnectedAt!==null&&Date.now()-disconnectedAt>refreshAfterDisconnect;
+  connectedRoom=activeCode;
+  disconnectedAt=null;
+  if(refresh){
+   source.close();
+   stream=null;
+   location.reload();
+   return false;
+  }
   if(reloadDialog.open&&reloadDialog.dataset.reason==='connection')reloadDialog.close();
   $('connection').textContent='● 实时连接';
+  return true;
  };
  watchDisconnect();
  source.onmessage=e=>{
   if(!current())return;
   const next=JSON.parse(e.data);
-  connected();
+  if(!connected())return;
   if(!busy)render(next);
  };
  source.addEventListener('reaction',event=>{if(current())showReaction(JSON.parse(event.data))});
@@ -170,6 +184,7 @@ function connect(){
  source.addEventListener('expired',()=>{
   if(!current())return;
   stopConnection();
+  connectedRoom=null;disconnectedAt=null;
   if(reloadDialog.open&&reloadDialog.dataset.reason==='connection')reloadDialog.close();
   closeSpellPreview();closeEmojiMenu();cancelEmojiGesture();
   room=null;snapshot='';latestRoomSnapshot=null;cancelPresentation();
@@ -472,6 +487,7 @@ $('invite').onclick=async()=>{
 $('leave').onclick=()=>confirm('离开魔法桌？游戏中保留席位。',async()=>{
  if((!room.game||room.game.phase==='finished')&&!await act('leave'))return;
  stopConnection();
+ connectedRoom=null;disconnectedAt=null;
  room=null;
  latestRoomSnapshot=null;
  cancelPresentation();
@@ -1117,7 +1133,7 @@ function renderSeats(g,by){
   card.className='seat '+(s.offset===0?'self ':s.side==='opposite'?'opposite ':'')+(p.id===g.turn&&!['round-end','finished'].includes(g.phase)?'active':'');
   card.dataset.side=s.side;
   card.style.gridColumn=s.column;card.style.gridRow=s.row;card.style.setProperty('--x',s.x+'%');card.style.setProperty('--y',s.y+'%');
-  const heading=card.querySelector('h3'),name=p.name+(p.id===room.you?' · 你':'');const headingKey=name+':'+p.tablets;if(heading.dataset.key!==headingKey){heading.replaceChildren(document.createTextNode(name));if(p.tablets>=1){const count=el('span','秘法石板 '+p.tablets,'player-tablets');count.setAttribute('aria-label',p.tablets+' 个秘法石板');heading.append(count)}heading.dataset.key=headingKey;}
+  const heading=card.querySelector('h3'),name=p.name+(p.id===room.you?' · 你':'');const headingKey=name+':'+p.tablets;if(heading.dataset.key!==headingKey){heading.replaceChildren(el('span',name,'player-name'));if(p.tablets>=1){const count=el('span','秘法石板 '+p.tablets,'player-tablets');count.setAttribute('aria-label',p.tablets+' 个秘法石板');heading.append(count)}heading.dataset.key=headingKey;}
   const health=card.querySelector('.life');
   if(health.dataset.value!==String(p.life)){
    clearTimeout(health.updateTimer);
