@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"embed"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"log"
@@ -94,6 +95,33 @@ func mountGames(ctx context.Context, magic, hitler http.Handler, db *roomdb.Stor
 	mux.Handle("/offer-call/", http.StripPrefix("/offer-call", offercall.Handler(os.Getenv("OFFER_CALL_SUPABASE_URL"), os.Getenv("OFFER_CALL_SUPABASE_SECRET_KEY"))))
 	mux.Handle("/draw-guess/", http.StripPrefix("/draw-guess", drawguess.Handler(ctx, db)))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok\n")) })
+	if os.Getenv("SIDEQUESTS_IP_PROBE") == "1" {
+		mux.HandleFunc("GET /_diag/client-ip", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Type", "application/json")
+			fields := map[string]any{
+				"RemoteAddr":           r.RemoteAddr,
+				"Method":               r.Method,
+				"Path":                 r.URL.Path,
+				"Host":                 r.Host,
+				"Protocol":             r.Proto,
+				"TLS":                  r.TLS != nil,
+				"CookiePresent":        len(r.Header.Values("Cookie")) > 0,
+				"AuthorizationPresent": len(r.Header.Values("Authorization")) > 0,
+			}
+			for _, name := range []string{
+				"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Port", "X-Forwarded-Proto",
+				"X-Real-IP", "CF-Connecting-IP", "True-Client-IP", "CF-Ray", "CF-IPCountry", "Via", "X-Request-ID",
+				"User-Agent", "Accept", "Accept-Language", "Accept-Encoding", "Origin", "Sec-CH-UA",
+				"Sec-CH-UA-Mobile", "Sec-CH-UA-Platform", "Sec-Fetch-Site", "Sec-Fetch-Mode", "Sec-Fetch-Dest",
+			} {
+				if values := r.Header.Values(name); len(values) > 0 {
+					fields[name] = values
+				}
+			}
+			json.NewEncoder(w).Encode(fields)
+		})
+	}
 	files, _ := fs.Sub(web, "web")
 	static := http.FileServer(http.FS(files))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

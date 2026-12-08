@@ -92,3 +92,32 @@ func TestMountedApps(t *testing.T) {
 		t.Fatal("mounted API lost origin protection")
 	}
 }
+
+func TestClientIPProbe(t *testing.T) {
+	req := httptest.NewRequest("GET", "/_diag/client-ip?private=hidden-query-value", nil)
+	req.Header.Add("X-Forwarded-For", "192.0.2.1")
+	req.Header.Add("X-Forwarded-For", "198.51.100.2")
+	req.Header.Set("Authorization", "Bearer test")
+	req.Header.Set("Cookie", "session=hidden-cookie-value")
+	req.Header.Set("User-Agent", "Probe Browser")
+	req.Header.Set("X-Forwarded-Proto", "https")
+	t.Setenv("SIDEQUESTS_IP_PROBE", "")
+	disabled := httptest.NewRecorder()
+	handler().ServeHTTP(disabled, req)
+	if disabled.Code != 404 {
+		t.Fatal(disabled.Code)
+	}
+
+	t.Setenv("SIDEQUESTS_IP_PROBE", "1")
+	enabled := httptest.NewRecorder()
+	handler().ServeHTTP(enabled, req)
+	body := enabled.Body.String()
+	if enabled.Code != 200 || enabled.Header().Get("Cache-Control") != "no-store" ||
+		!strings.Contains(body, req.RemoteAddr) || !strings.Contains(body, "192.0.2.1") ||
+		!strings.Contains(body, "198.51.100.2") || strings.Contains(body, "Bearer test") ||
+		strings.Contains(body, "hidden-cookie-value") || strings.Contains(body, "hidden-query-value") ||
+		!strings.Contains(body, `"CookiePresent":true`) || !strings.Contains(body, `"AuthorizationPresent":true`) ||
+		!strings.Contains(body, "Probe Browser") || !strings.Contains(body, `"X-Forwarded-Proto":["https"]`) {
+		t.Fatal(enabled.Code, body)
+	}
+}
