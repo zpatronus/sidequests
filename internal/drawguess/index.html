@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>你画我猜 · Sidequests</title>
+<style>
+:root { color-scheme:dark; font:16px system-ui,sans-serif; color:#eaf0e5; background:#191e19 }
+* { box-sizing:border-box }
+main { max-width:980px; padding:24px 16px; margin:auto }
+a { color:#c6e79f }
+h1 { font-size:clamp(2.5rem,8vw,4.8rem); margin:16px 0 }
+p { line-height:1.55 }
+form,.toolbar,#choices { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:12px 0 }
+input,button,select { font:inherit; padding:10px 14px; color:inherit; background:#252d24; border:1px solid #64735b; border-radius:8px }
+button { cursor:pointer; background:#c6e79f; color:#17221a }
+button:disabled { opacity:.55; cursor:default }
+canvas { display:block; width:100%; background:white; border-radius:12px; aspect-ratio:8/5 }
+canvas.drawing { touch-action:none; cursor:crosshair }
+.layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(10rem, 14rem); gap:16px }
+aside { background:#252d24; padding:12px 16px; border-radius:12px; align-self:start }
+ol { padding-left:24px }
+li { padding-block:5px; overflow-wrap:anywhere }
+small { color:#bbc8b3 }
+#notice { min-height:1.5em; color:#f1bd89 }
+#summary { min-height:1.6em; font-size:1.2rem; color:#c6e79f }
+[hidden] { display:none!important }
+#palette { display:grid; grid-template-columns:repeat(10,minmax(0,1fr)); gap:5px; margin-top:10px }
+#palette button { background:var(--swatch); height:28px; min-width:0; padding:0; border:1px solid #ffffff40 }
+#palette button[aria-pressed="true"] { outline:2px solid #fff; outline-offset:1px }
+#tools { margin:10px 0 16px }
+#tools details { margin-top:8px }
+#tools summary { cursor:pointer; width:fit-content; padding:8px 0; color:#c6e79f }
+#tools summary::after { content:""; display:inline-block; width:1em; height:1em; margin-left:.6em; vertical-align:middle; background:var(--current-ink); border:1px solid #a5af9e; border-radius:50% }
+@media(max-width:640px) {
+ .layout { grid-template-columns:minmax(0,1fr) }
+ #tools .toolbar { gap:6px }
+ #tools button,#tools select { min-height:42px }
+ #palette { gap:4px }
+ #palette button { height:32px }
+}
+</style>
+<main>
+<a href="/">← Sidequests</a>
+<h1>你画我猜</h1>
+<form id="join">
+<label>房间号 <input id="room" required maxlength="8" pattern="[A-Za-z0-9]{4,8}" autocapitalize="characters"></label>
+<label>昵称 <input id="name" required maxlength="16"></label>
+<button>加入房间</button>
+</form>
+<p id="notice" role="status"></p>
+<section id="game" hidden>
+<div class="toolbar"><strong id="roomLabel"></strong><button id="invite">复制邀请链接</button><a href="./">退出房间</a></div>
+<p id="summary" aria-live="polite"></p>
+<div id="choices"></div>
+<div class="layout">
+<div>
+<canvas id="board" width="800" height="500" aria-label="画板"></canvas>
+<div id="tools" hidden>
+<div class="toolbar">
+<label>工具 <select id="tool"><option value="pen">画笔</option><option value="eraser">橡皮</option><option value="oil">油画笔</option></select></label>
+<label>粗细 <select id="width"><option value="3">特细</option><option value="6">细</option><option value="10" selected>中</option><option value="16">粗</option><option value="26">特粗</option></select></label>
+<button id="clear">重置画布</button>
+</div>
+<details id="colorPicker"><summary>颜色 · 100 色</summary><div id="palette" role="group" aria-label="画笔颜色"></div></details>
+</div>
+<form id="guess" hidden><input id="answer" required maxlength="20" autocomplete="off" placeholder="输入完整词语" aria-label="你的猜词"><button>提交</button></form>
+</div>
+<aside><strong>积分</strong><ol id="scores"></ol><button id="start" hidden>开始回合</button></aside>
+</div>
+<small>猜中得 1 分。画手按猜中的人数得分，全员猜中时画手得 0 分。答案须逐字相同。</small>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id)
+const board = $('board'), ctx = board.getContext('2d')
+let room, token, state, pending = [], previous, chain = Promise.resolve(), painted = 0, paintRound
+const storageKey = code => 'drawguess:' + code
+const roomParam = new URLSearchParams(location.search).get('room')
+$('room').value = (roomParam || Math.random().toString(36).slice(2,8)).toUpperCase()
+$('name').value = localStorage.getItem('drawguess:name') || ''
+async function api(body) {
+  const response = await fetch('./api', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})
+  return response.json()
+}
+async function join() {
+  const code = $('room').value.toUpperCase(), name = $('name').value
+  try {
+    const result = await api({Action:'join', Room:code, Name:name, Token:localStorage.getItem(storageKey(code))})
+    if (result.Error) throw Error(result.Error)
+    room = code; token = result.Token
+    localStorage.setItem(storageKey(room), token)
+    localStorage.setItem('drawguess:name', name)
+    history.replaceState(null, '', '?room=' + room)
+    $('join').hidden = true; $('game').hidden = false
+    $('roomLabel').textContent = '房间 ' + room
+    send('state')
+  } catch (error) { $('notice').textContent = error.message }
+}
+$('join').onsubmit = event => { event.preventDefault(); join() }
+if (roomParam && localStorage.getItem(storageKey($('room').value))) join()
+function send(Action, data = {}) {
+  const Round = state?.Round
+  chain = chain.then(async () => {
+    if (!token) return
+    try {
+      const next = await api({Action, Room:room, Token:token, Round, ...data})
+      if (next.Error) throw Error(next.Error)
+      if (Action === 'guess') $('notice').textContent = next.Correct ? '猜对了！' : '还没猜中，再试一次。'
+      state = next
+      render()
+    } catch (error) { $('notice').textContent = error.message }
+  })
+}
+let polling = false
+setInterval(() => {
+  if (!token || polling) return
+  const batch = pending.splice(0,128)
+  polling = true
+  send(batch.length ? 'stroke' : 'state', {Strokes:batch})
+  chain.finally(() => { polling = false })
+}, 280)
+const gray = ['#17221a','#303630','#454945','#5c605c','#747974','#8c908c','#a6aaa6','#c2c6c2','#dedfde','#ffffff']
+function colorHex(hue, level) {
+  const lightness = 0.23 + level * 0.064
+  const chroma = 0.84 * (1 - Math.abs(2 * lightness - 1))
+  const offset = lightness - chroma / 2
+  const levels = [chroma, chroma * (1 - Math.abs(hue / 60 % 2 - 1)), 0]
+  const order = [[0,1,2],[1,0,2],[2,0,1],[2,1,0],[1,2,0],[0,2,1]]
+  return '#' + order[Math.floor(hue / 60)].map(i => Math.round(255 * (offset + levels[i])).toString(16).padStart(2,'0')).join('')
+}
+const colors = [...gray, ...[0,28,52,84,133,177,218,268,323].flatMap(hue => gray.map((_, i) => colorHex(hue, i)))]
+let ink = colors[0]
+$('colorPicker').style.setProperty('--current-ink', ink)
+for (const [index, color] of colors.entries()) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.style.setProperty('--swatch', color)
+  button.setAttribute('aria-label', '颜色 ' + (index + 1) + ' ' + color)
+  button.setAttribute('aria-pressed', String(index === 0))
+  button.onclick = () => {
+    $('palette').querySelector('[aria-pressed="true"]').setAttribute('aria-pressed','false')
+    button.setAttribute('aria-pressed','true')
+    ink = color
+    $('colorPicker').style.setProperty('--current-ink',ink)
+  }
+  $('palette').append(button)
+}
+function line(s) {
+  const x = s.X * board.width, y = s.Y * board.height
+  const u = s.U * board.width, v = s.V * board.height
+  ctx.save()
+  ctx.lineCap = 'round'
+  ctx.strokeStyle = s.Color
+  if (s.Tool === 'eraser') ctx.globalCompositeOperation = 'destination-out'
+  function bristle(offset, thickness) {
+    ctx.beginPath()
+    ctx.lineWidth = thickness
+    ctx.moveTo(x + offset, y + offset)
+    ctx.lineTo(u + offset, v + offset)
+    ctx.stroke()
+  }
+  if (s.Tool === 'oil') {
+    ctx.globalAlpha = 0.48
+    bristle(0,s.Width * 0.9)
+    ctx.globalAlpha = 0.4
+    bristle(-s.Width * 0.25,s.Width * 0.31)
+    bristle(s.Width * 0.22,s.Width * 0.42)
+    ctx.globalAlpha = 0.23
+    bristle(s.Width * 0.42,s.Width * 0.15)
+  } else bristle(0,s.Width)
+  ctx.restore()
+}
+function drawing() { return state?.Phase === 'drawing' && state.Drawer === state.You }
+function summary() {
+  if (!state) return
+  const {Phase, Word, Characters, End, Solved, Eligible, Winners, Round, TotalRounds} = state
+  const timer = Math.max(0, Math.ceil((End - Date.now()) / 1000))
+  $('summary').textContent = (Round ? '第 ' + Round + ' / ' + TotalRounds + ' 轮 · ' : '') + (Phase === 'waiting' ? '等待开局' :
+    Phase === 'picking' ? (state.Drawer === state.You ? '选择一个词来画' : '画手正在选词') + ' · ' + timer + ' 秒' :
+    Phase === 'finished' ? '游戏结束 · 获胜：' + Winners.join('、') + ' · 答案：' + Word :
+    Phase === 'result' ? '答案：' + Word + ' · ' + Solved + '/' + Eligible + ' 人猜中' :
+    (drawing() ? '请画：' + Word : state.Correct ? '你已猜中' : '提示：' + Characters + ' 个字') + ' · ' + timer + ' 秒')
+}
+setInterval(summary, 250)
+let choiceRound
+function render() {
+  const {Phase, Round, Strokes, Choices, You, Players, Drawer, Correct} = state
+  summary()
+  const ownDrawing = drawing()
+  $('tools').hidden = !ownDrawing
+  board.classList.toggle('drawing', ownDrawing)
+  $('guess').hidden = Phase !== 'drawing' || ownDrawing || Correct
+  $('start').hidden = You !== 0 || (Phase !== 'waiting' && Phase !== 'result')
+  $('start').disabled = Players.length < 2
+  $('start').textContent = Round ? '下一轮' : '开始回合'
+  if (!Choices?.length) { $('choices').replaceChildren(); choiceRound = undefined }
+  else if (Round !== choiceRound) {
+    choiceRound = Round
+    $('choices').replaceChildren(...Choices.map((word, Pick) => {
+      const button = document.createElement('button')
+      button.textContent = word
+      button.onclick = () => send('pick', {Pick})
+      return button
+    }))
+  }
+  $('scores').replaceChildren(...Players.map((p, i) => {
+    const li = document.createElement('li')
+    li.textContent = p.Name + (i === You ? '（你）' : '') +
+      (Round && i === Drawer ? ' · 画手' : '') + ' · ' + p.Score + ' 分'
+    return li
+  }))
+  if (paintRound !== Round || painted > (Strokes?.length || 0) || ownDrawing) {
+    ctx.clearRect(0,0,board.width,board.height); painted = 0; paintRound = Round
+  }
+  for (const s of (Strokes || []).slice(painted)) line(s)
+  painted = Strokes?.length || 0
+  if (ownDrawing) pending.forEach(line)
+  else { pending = []; previous = undefined }
+}
+function point(event) {
+  const rect = board.getBoundingClientRect()
+  const clamp = n => Math.max(0,Math.min(1,n))
+  return [clamp((event.clientX-rect.left)/rect.width),clamp((event.clientY-rect.top)/rect.height)]
+}
+function draw(event) {
+  if (!previous || !drawing()) return
+  const [X,Y] = previous, [U,V] = point(event)
+  const s = {X,Y,U:X===U && Y===V ? Math.min(1,U+.001) : U,V,Color:ink,Tool:$('tool').value,Width:Number($('width').value)}
+  pending.push(s); line(s); previous = [U,V]
+}
+board.onpointerdown = event => { if (drawing() && event.isPrimary && event.button === 0) { board.setPointerCapture(event.pointerId); previous = point(event); draw(event) } }
+board.onpointermove = event => { if (event.isPrimary) draw(event) }
+board.onlostpointercapture = () => { previous = undefined }
+$('clear').onclick = () => { pending = []; previous = undefined; send('clear') }
+$('start').onclick = () => send('start')
+$('guess').onsubmit = event => {
+  event.preventDefault()
+  send('guess', {Guess:$('answer').value})
+  $('answer').value = ''
+  $('answer').focus()
+}
+$('invite').onclick = async () => {
+  try { await navigator.clipboard.writeText(location.href); $('notice').textContent = '邀请链接已复制' }
+  catch { $('notice').textContent = '请复制地址栏中的邀请链接' }
+}
+</script>

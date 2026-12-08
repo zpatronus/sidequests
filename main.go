@@ -17,6 +17,7 @@ import (
 	"github.com/zpatronus/sidequests/internal/abracada"
 	"github.com/zpatronus/sidequests/internal/avalon"
 	"github.com/zpatronus/sidequests/internal/dashboard"
+	"github.com/zpatronus/sidequests/internal/drawguess"
 	"github.com/zpatronus/sidequests/internal/formulawar"
 	"github.com/zpatronus/sidequests/internal/identity"
 	"github.com/zpatronus/sidequests/internal/offercall"
@@ -91,6 +92,7 @@ func mountGames(ctx context.Context, magic, hitler http.Handler, db *roomdb.Stor
 	})
 	mux.Handle("/soup/", http.StripPrefix("/soup", soup.Handler(os.Getenv("GROQ_LLM_API_KEYS"), os.Getenv("SOUP_SESSION_SECRET"))))
 	mux.Handle("/offer-call/", http.StripPrefix("/offer-call", offercall.Handler(os.Getenv("OFFER_CALL_SUPABASE_URL"), os.Getenv("OFFER_CALL_SUPABASE_SECRET_KEY"))))
+	mux.Handle("/draw-guess/", http.StripPrefix("/draw-guess", drawguess.Handler(ctx, db)))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok\n")) })
 	files, _ := fs.Sub(web, "web")
 	static := http.FileServer(http.FS(files))
