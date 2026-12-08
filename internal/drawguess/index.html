@@ -149,8 +149,26 @@ const storageKey = 'sidequests-room-login'
 let saved = {}
 try { saved = JSON.parse(localStorage.getItem(storageKey)) || {} } catch {}
 const lastLogin = saved['/draw-guess']
-const roomParam = location.hash.slice(1) || new URLSearchParams(location.search).get('room')
-$('room').value = (roomParam || lastLogin?.room || '').toUpperCase()
+function roomCodeFrom(value) {
+  const text = value.trim()
+  if (/^[a-z0-9]{4,8}$/i.test(text)) return text.toUpperCase()
+  if (/^#[a-z0-9]{4,8}$/i.test(text)) return text.slice(1).toUpperCase()
+  try {
+    const url = new URL(text, location.href)
+    if (!/^https?:$/.test(url.protocol) || url.pathname.replace(/\/$/, '') !== '/draw-guess') return ''
+    const code = url.hash.slice(1) || url.searchParams.get('room') || ''
+    return /^[a-z0-9]{4,8}$/i.test(code) ? code.toUpperCase() : ''
+  } catch { return '' }
+}
+const roomParam = roomCodeFrom(location.href)
+const roomInput = $('room')
+roomInput.value = roomParam || lastLogin?.room || ''
+roomInput.addEventListener('paste', event => {
+  const code = roomCodeFrom(event.clipboardData?.getData('text/plain') || '')
+  if (!code) return
+  event.preventDefault()
+  roomInput.value = code
+})
 $('name').value = lastLogin?.name || localStorage.getItem('drawguess:name') || ''
 function randomPIN() {
   const value = new Uint32Array(1)
@@ -185,7 +203,7 @@ async function join(action) {
     send('state')
   } catch (error) { $('notice').textContent = error.message }
 }
-$('join').onsubmit = event => { event.preventDefault(); join(event.submitter?.value || (roomParam ? 'join' : 'create')) }
+$('join').onsubmit = event => { event.preventDefault(); join(event.submitter?.value || (roomInput.value ? 'join' : 'create')) }
 if (roomParam && $('room').value === lastLogin?.room) join('join')
 function send(Action, data = {}) {
   const Round = state?.Round
