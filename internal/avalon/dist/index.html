@@ -1,0 +1,71 @@
+<!doctype html><html lang=""><head><meta charset="utf-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="/god-of-avalon/favicon.ico"><title>God of Avalon | Play Avalon Online! | 线上阿瓦隆 | 阿瓦隆发牌助手</title><script defer="defer" src="/god-of-avalon/js/chunk-vendors.31039406.js"></script><script defer="defer" src="/god-of-avalon/js/app.bc1390e8.js"></script><link href="/god-of-avalon/css/app.c0c8a277.css" rel="stylesheet"></head><body><div class="pumpkin" style="display: none;"></div><noscript><strong>We're sorry but goa_frontend doesn't work properly without JavaScript enabled. Please enable it to continue.</strong></noscript><div id="app"></div></body></html><style>.pumpkin {
+        position: fixed;
+        background-image: url('https://zijuny.dev/static/pumpking5.svg');
+        background-size: contain;
+        background-repeat: no-repeat;
+        pointer-events: none;
+        z-index: -1;
+        transform-origin: center;
+        transition: transform 60s ease, filter 1s ease;
+        filter: brightness(0.05) hue-rotate(0deg) saturate(0) opacity(0.6);
+    }
+
+    .pumpkin.orange {
+        filter: brightness(0.6) hue-rotate(-20deg) saturate(1) opacity(1);
+        transition: transform 30s ease, filter 0s ease;
+    }</style><script>let isPumpkinEnabled = false;
+    if (isPumpkinEnabled) {
+        // remove display none
+        document.querySelector('.pumpkin').style.display = 'block';
+        let firstMove = true;
+        document.addEventListener("DOMContentLoaded", function () {
+
+            function adjustPumpkinSize () {
+                const pumpkin = document.querySelector('.pumpkin');
+                const viewportWidth = window.innerWidth;
+                const viewportHeight = window.innerHeight;
+
+                // Ensure both dimensions are set to at least 1.5x the screen size
+                const pumpkinWidth = Math.max(viewportWidth * 1.5, viewportHeight * 1.5);
+                const pumpkinHeight = pumpkinWidth;
+
+                pumpkin.style.width = `${pumpkinWidth}px`;
+                pumpkin.style.height = `${pumpkinHeight}px`;
+            }
+
+            function setNewDestination () {
+                const pumpkin = document.querySelector('.pumpkin');
+                const viewportWidth = window.innerWidth;
+                const viewportHeight = window.innerHeight;
+                const pumpkinWidth = Math.max(viewportWidth * 1.5, viewportHeight * 1.5);
+                const pumpkinHeight = pumpkinWidth;
+
+                const centerX = (viewportWidth - pumpkinWidth) / 2;
+                const centerY = (viewportHeight - pumpkinHeight) / 2;
+
+                const movementRangeX = pumpkinWidth * 0.2;
+                const movementRangeY = pumpkinHeight * 0.2;
+
+                const randomOffsetX = (Math.random() - 0.5) * 2 * movementRangeX;
+                const randomOffsetY = (Math.random() - 0.5) * 2 * movementRangeY;
+
+                pumpkin.style.transform = `translate(${centerX + randomOffsetX}px, ${centerY + randomOffsetY}px)`;
+                if (!firstMove) {
+                    pumpkin.classList.add('orange');
+                    setTimeout(() => pumpkin.classList.remove('orange'), 100);
+                } else {
+                    firstMove = false;
+                }
+            }
+
+
+            adjustPumpkinSize();
+            window.addEventListener('resize', adjustPumpkinSize);
+
+            setInterval(setNewDestination, 30000);
+
+            setNewDestination()
+        });
+    } else {
+        document.querySelector('.pumpkin').style.display = 'none';
+    }</script>

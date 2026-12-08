@@ -1,0 +1,1 @@
+function o(t,s){let r=2166136261;const e=`${t}|${s}`;for(let n=0;n<e.length;n++)r^=e.charCodeAt(n),r=Math.imul(r,16777619)>>>0;return r}function u(t,s){return[...s].sort((r,e)=>o(t,r.userid)-o(t,e.userid))}export{u as s};

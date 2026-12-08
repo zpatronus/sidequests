@@ -15,13 +15,16 @@ import (
 	"time"
 
 	"github.com/zpatronus/sidequests/internal/abracada"
+	"github.com/zpatronus/sidequests/internal/avalon"
 	"github.com/zpatronus/sidequests/internal/dashboard"
 	"github.com/zpatronus/sidequests/internal/formulawar"
 	"github.com/zpatronus/sidequests/internal/identity"
 	"github.com/zpatronus/sidequests/internal/offercall"
+	"github.com/zpatronus/sidequests/internal/onenight"
 	"github.com/zpatronus/sidequests/internal/roomdb"
 	"github.com/zpatronus/sidequests/internal/secrethitler"
 	"github.com/zpatronus/sidequests/internal/soup"
+	"github.com/zpatronus/sidequests/internal/tablegames"
 	"github.com/zpatronus/sidequests/internal/undercover"
 )
 
@@ -29,7 +32,7 @@ import (
 var web embed.FS
 
 func handler() http.Handler {
-	return mountGames(nil, nil, nil)
+	return mountGames(context.Background(), nil, nil, nil)
 }
 
 func persistentHandler(ctx context.Context, db *roomdb.Store) (http.Handler, error) {
@@ -41,12 +44,22 @@ func persistentHandler(ctx context.Context, db *roomdb.Store) (http.Handler, err
 	if err != nil {
 		return nil, err
 	}
-	return mountGames(magic, hitler, db.SizeBytes), nil
+	return mountGames(ctx, magic, hitler, db), nil
 }
 
-func mountGames(magic, hitler http.Handler, databaseSize func() (int64, error)) http.Handler {
+func mountGames(ctx context.Context, magic, hitler http.Handler, db *roomdb.Store) http.Handler {
 	mux := http.NewServeMux()
+	var databaseSize func() (int64, error)
+	if db != nil {
+		databaseSize = db.SizeBytes
+	}
 	dashboard.Register(mux, databaseSize)
+	for _, g := range []struct {
+		prefix, name string
+		client       fs.FS
+	}{{"/one-night-werewolf", "onenight", onenight.Client()}, {"/god-of-avalon", "avalon", avalon.Client()}} {
+		mux.Handle(g.prefix+"/", http.StripPrefix(g.prefix, tablegames.Handler(ctx, g.name, db, g.client)))
+	}
 	roomAuth := identity.New()
 	if magic == nil {
 		magic = roomAuth.Wrap("abracada", "abr_", abracada.Handler())
@@ -95,13 +108,13 @@ func mountGames(magic, hitler http.Handler, databaseSize func() (int64, error)) 
 
 func openGameHandler(ctx context.Context, dataDir string) (http.Handler, *roomdb.Store, error) {
 	memoryHandler := func() http.Handler {
-		return mountGames(abracada.MemoryHandler(ctx), secrethitler.MemoryHandler(ctx), nil)
+		return mountGames(ctx, abracada.MemoryHandler(ctx), secrethitler.MemoryHandler(ctx), nil)
 	}
 	if os.Getenv("SIDEQUESTS_STORAGE") == "memory" {
 		return memoryHandler(), nil, nil
 	}
 	db, err := roomdb.Open(filepath.Join(dataDir, "sidequests.sqlite3"))
-	if errors.Is(err, roomdb.ErrInUse) {
+	if errors.Is(err, roomdb.ErrInUse) || errors.Is(err, roomdb.ErrSchema) {
 		return nil, nil, err
 	}
 	if err != nil {

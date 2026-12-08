@@ -1,0 +1,1 @@
+Ported on 2026-12-08 from the room protocols, roles, and game rules in zpatronus/one-night-werewolf and zpatronus/GodOfAvalon-backend. These upstream projects and this Go port are distributed under the GNU Affero General Public License version 3. See LICENSE and each game's NOTICE.md.

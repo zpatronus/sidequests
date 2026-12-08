@@ -5,3 +5,5 @@ __pycache__/
 /Secret-Hitler-Online/
 
 /data/
+
+node_modules/

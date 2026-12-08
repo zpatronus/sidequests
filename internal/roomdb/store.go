@@ -43,38 +43,37 @@ func Open(path string) (*Store, error) {
 		}
 		return nil, fmt.Errorf("lock room database: %w", err)
 	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	db, err := openSQLite(path)
 	if err != nil {
 		lock.Close()
+		return nil, err
+	}
+	store := &Store{db: db, lock: lock, path: path}
+	if err := store.prepareSchema(migrations[:]); err != nil {
+		store.Close()
+		return nil, fmt.Errorf("%w: %w", ErrSchema, err)
+	}
+	return store, nil
+}
+
+func openSQLite(path string) (*sql.DB, error) {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
 		return nil, err
 	}
 	err = file.Chmod(0600)
 	file.Close()
 	if err != nil {
-		lock.Close()
 		return nil, err
 	}
 	options := url.Values{"_pragma": {"busy_timeout(3000)", "journal_mode(WAL)", "synchronous(FULL)", "secure_delete(ON)"}}
 	dsn := url.URL{Scheme: "file", Path: path, RawQuery: options.Encode()}
 	db, err := sql.Open("sqlite", dsn.String())
 	if err != nil {
-		lock.Close()
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	store := &Store{db: db, lock: lock, path: path}
-	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS room_snapshots (
-  game TEXT NOT NULL,
-  code TEXT NOT NULL,
-  expires INTEGER NOT NULL,
-  payload BLOB NOT NULL,
-  PRIMARY KEY (game, code)
- ); CREATE INDEX IF NOT EXISTS room_expiry ON room_snapshots(game, expires);`)
-	if err != nil {
-		store.Close()
-		return nil, err
-	}
-	return store, nil
+	return db, nil
 }
 
 // SizeBytes reports the combined size of the SQLite database and its write-ahead log.
@@ -94,7 +93,10 @@ func (s *Store) SizeBytes() (int64, error) {
 }
 
 func (s *Store) Close() error {
-	err := s.db.Close()
+	var err error
+	if s.db != nil {
+		err = s.db.Close()
+	}
 	s.lock.Close()
 	return err
 }
@@ -168,4 +170,14 @@ func Maintain(ctx context.Context, interval time.Duration, sweep, flushActivity 
 			flushActivity()
 		}
 	}
+}
+
+// ReadActive returns a single unexpired room snapshot.
+func (s *Store) ReadActive(game, code string, now time.Time) ([]byte, error) {
+	var data []byte
+	err := s.db.QueryRow("SELECT payload FROM room_snapshots WHERE game=? AND code=? AND expires>?", game, code, now.UnixNano()).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return data, err
 }
