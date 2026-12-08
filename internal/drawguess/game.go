@@ -182,6 +182,28 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) update(c command, now time.Time) (any, error) {
+	if c.Action == "create" {
+		for {
+			var code [3]byte
+			if _, err := rand.Read(code[:]); err != nil {
+				return nil, err
+			}
+			c.Room = strings.ToUpper(hex.EncodeToString(code[:]))
+			if s.db == nil {
+				if s.rooms[c.Room] == nil {
+					break
+				}
+			} else {
+				existing, err := s.db.ReadActive("drawguess", c.Room, now)
+				if err != nil {
+					return nil, err
+				}
+				if existing == nil {
+					break
+				}
+			}
+		}
+	}
 	if s.db == nil {
 		return s.apply(c, now), nil
 	}
@@ -255,7 +277,10 @@ func (s *server) apply(c command, now time.Time) any {
 			}
 		}
 	}
-	if c.Action == "join" && seat < 0 {
+	if (c.Action == "create" || c.Action == "join") && seat < 0 {
+		if g == nil && c.Action == "join" {
+			return fail("找不到这个房间，请检查房间码")
+		}
 		c.Name = strings.TrimSpace(c.Name)
 		if !chinese.MatchString(c.Name) {
 			return fail("请输入 1 至 16 个汉字作为昵称")
@@ -282,14 +307,14 @@ func (s *server) apply(c command, now time.Time) any {
 		p := &player{Name: c.Name, Token: hex.EncodeToString(key[:])}
 		g.Players = append(g.Players, p)
 		g.Active = now
-		return map[string]string{"Token": p.Token}
+		return map[string]string{"Token": p.Token, "Room": c.Room}
 	}
 	if seat < 0 {
 		return fail("房间已失效，请重新加入")
 	}
 	p := g.Players[seat]
 	if c.Action == "join" {
-		return map[string]string{"Token": p.Token}
+		return map[string]string{"Token": p.Token, "Room": c.Room}
 	}
 	if c.Action != "state" && c.Round != g.Round {
 		return fail("回合已更新")

@@ -22,7 +22,11 @@ func TestWordChoiceAndScoring(t *testing.T) {
 		s := &server{rooms: map[string]*game{}}
 		now := time.Now()
 		join := func(name string) string {
-			return s.apply(command{Room: "TEST", Action: "join", Name: name}, now).(map[string]string)["Token"]
+			action := "join"
+			if s.rooms["TEST"] == nil {
+				action = "create"
+			}
+			return s.apply(command{Room: "TEST", Action: action, Name: name}, now).(map[string]string)["Token"]
 		}
 		drawer, a, b := join("甲"), join("乙"), join("丙")
 		send := func(token, action, guess string, pick int) any {
@@ -76,8 +80,9 @@ func TestMatchSurvivesRestart(t *testing.T) {
 		}
 		s := open()
 		now := time.Now()
+		code := ""
 		send := func(c command) any {
-			c.Room = "GAME"
+			c.Room = code
 			out, err := s.update(c, now)
 			if err != nil {
 				t.Fatal(err)
@@ -87,7 +92,13 @@ func TestMatchSurvivesRestart(t *testing.T) {
 		names := []string{"甲", "乙", "丙", "丁"}[:count]
 		tokens := []string{}
 		for _, name := range names {
-			tokens = append(tokens, send(command{Action: "join", Name: name}).(map[string]string)["Token"])
+			action := "join"
+			if code == "" {
+				action = "create"
+			}
+			result := send(command{Action: action, Name: name}).(map[string]string)
+			code = result["Room"]
+			tokens = append(tokens, result["Token"])
 		}
 		total := count
 		if count <= 3 {

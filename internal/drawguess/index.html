@@ -4,25 +4,72 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>你画我猜 · Sidequests</title>
 <style>
-:root { color-scheme:dark; font:16px system-ui,sans-serif; color:#eaf0e5; background:#191e19 }
+:root { color-scheme:dark; --bg:#1b1e19; --panel:#24291f; --ink:#f1efe7; --muted:#afb5a7; --line:#42483a; --edge:#7c8771; --gold:#e7d59e }
 * { box-sizing:border-box }
-main { max-width:980px; padding:24px 16px; margin:auto }
-a { color:#c6e79f }
-h1 { font-size:clamp(2.5rem,8vw,4.8rem); margin:16px 0 }
-p { line-height:1.55 }
-form,.toolbar,#choices { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:12px 0 }
-input,button,select { font:inherit; padding:10px 14px; color:inherit; background:#252d24; border:1px solid #64735b; border-radius:8px }
-button { cursor:pointer; background:#c6e79f; color:#17221a }
-button:disabled { opacity:.55; cursor:default }
-canvas { display:block; width:100%; background:white; border-radius:12px; aspect-ratio:8/5 }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 Arial,"PingFang SC","Microsoft YaHei",sans-serif }
+header, main { width:100%; max-width:1320px; margin:auto; padding-inline:32px }
+header { display:flex; align-items:center; gap:18px; height:68px; border-bottom:1px solid var(--line) }
+header a { color:var(--muted); font-size:14px }
+header span { border-left:1px solid var(--line); padding-left:18px }
+main { padding-block:24px }
+a { color:inherit; text-decoration:none }
+a:hover { color:var(--gold) }
+h1,h2,p { margin:0 }
+h1,h2 { font-weight:500 }
+h1 { font-size:32px }
+h2 { font-size:21px }
+.hero { display:grid; grid-template-columns:1fr 1fr; align-items:center; gap:24px; min-height:240px }
+.hero h1 { font-size:clamp(42px,8vw,92px); line-height:1.05; letter-spacing:-.045em }
+.hero em { font-style:normal; color:var(--gold) }
+.hero-art { position:relative; height:170px; display:grid; place-items:center }
+.hero-art span { position:absolute; width:46%; height:75%; background:#49583b; border:1px solid #827c62; transform:rotate(-13deg) translateX(-25%); box-shadow:0 12px 20px #0003 }
+.hero-art span+span { background:#e0d8b9; transform:rotate(9deg) translateX(25%); display:grid; place-items:center }
+.hero-art span+span::after { content:""; width:50%; height:48%; border:clamp(3px,.6vw,6px) solid #4d795d; border-right-color:#b97655; border-radius:53% 47% 38% 62%; transform:rotate(-18deg) }
+#entry { max-width:1040px; margin:auto }
+#join { padding-top:24px; border-top:1px solid var(--edge) }
+.entry-fields { display:grid; grid-template-columns:1fr 1fr; gap:20px }
+.entry-fields input { display:block; width:100%; margin-top:8px }
+.entry-actions,.toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:16px 0 }
+.entry-actions { justify-content:flex-end }
+.entry-actions button { min-width:150px }
+label,small { color:var(--muted); font-size:14px }
+input,button,select { font:inherit; min-height:44px; padding:8px 13px; color:var(--ink); background:var(--panel); border:1px solid var(--edge); border-radius:3px }
+input,select { min-width:0 }
+#room,#roomLabel,#timer,.points { font-family:monospace; letter-spacing:.08em }
+#room { text-transform:uppercase }
+button { cursor:pointer }
+button:hover { background:#333c28; border-color:var(--gold) }
+button:disabled { opacity:.45; cursor:default }
+.primary { background:var(--gold); color:#27291e; border-color:var(--gold) }
+.primary:hover { background:#f2e2b1 }
+:focus-visible { outline:2px solid var(--gold); outline-offset:3px }
+.room-heading,.section-heading,.turn-banner { display:flex; align-items:center; justify-content:space-between; gap:12px }
+.room-heading { margin-bottom:16px }
+.room-heading .toolbar { margin:0 }
+#roomLabel,#timer { font-size:13px; color:var(--muted) }
+.turn-banner { border-top:1px solid var(--edge); padding-block:14px; margin-bottom:4px }
+#summary { font-weight:500; font-size:clamp(17px,3vw,22px); overflow-wrap:anywhere }
+#timer { white-space:nowrap; color:var(--gold) }
+.layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(190px,265px); gap:24px; align-items:start }
+.layout.waiting { grid-template-columns:1fr }
+canvas { display:block; width:100%; background:#fff; border:1px solid var(--edge); border-radius:3px; aspect-ratio:8/5 }
 canvas.drawing { touch-action:none; cursor:crosshair }
-.layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(10rem, 14rem); gap:16px }
-aside { background:#252d24; padding:12px 16px; border-radius:12px; align-self:start }
-ol { padding-left:24px }
-li { padding-block:5px; overflow-wrap:anywhere }
-small { color:#bbc8b3 }
-#notice { min-height:1.5em; color:#f1bd89 }
-#summary { min-height:1.6em; font-size:1.2rem; color:#c6e79f }
+aside { min-width:0; border-top:1px solid var(--edge); padding-top:12px }
+#scores { padding:0; margin:12px 0; list-style:none }
+#scores li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:center; min-width:0; padding:12px 0; border-top:1px solid var(--line) }
+#scores li strong { font-weight:500; overflow-wrap:anywhere }
+#scores li small { display:block; font-size:12px }
+#scores li.active strong,.points { color:var(--gold) }
+.waiting #scores { display:grid; grid-template-columns:1fr 1fr; gap:0 24px }
+#start { width:100%; margin-bottom:14px }
+#choices { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin-bottom:14px }
+#choices button { background:#30392a; overflow-wrap:anywhere }
+#choices button:hover { border-color:var(--gold); background:#3c4834 }
+#guess { display:flex; gap:10px; border-top:1px solid var(--line); padding-top:12px; margin-top:12px }
+#answer { flex:1; width:100% }
+#notice { color:#f1bd89; margin-top:10px }
+#notice:empty { display:none }
+.rules { display:block; color:var(--muted); border-top:1px solid var(--line); padding-top:10px }
 [hidden] { display:none!important }
 #palette { display:grid; grid-template-columns:repeat(10,minmax(0,1fr)); gap:5px; margin-top:10px }
 #palette button { background:var(--swatch); height:28px; min-width:0; padding:0; border:1px solid #ffffff40 }
@@ -32,28 +79,43 @@ small { color:#bbc8b3 }
 #tools summary { cursor:pointer; width:fit-content; padding:8px 0; color:#c6e79f }
 #tools summary::after { content:""; display:inline-block; width:1em; height:1em; margin-left:.6em; vertical-align:middle; background:var(--current-ink); border:1px solid #a5af9e; border-radius:50% }
 @media(max-width:640px) {
- .layout { grid-template-columns:minmax(0,1fr) }
+ header,main { padding-inline:16px }
+ header { height:54px }
+ main { padding-top:16px }
+ .hero { min-height:180px; gap:10px }
+ .hero-art { height:120px }
+ .entry-fields,.layout { grid-template-columns:minmax(0,1fr) }
+ .entry-actions { display:grid; grid-template-columns:1fr 1fr }
+ .entry-actions button { min-width:0 }
+ .room-heading h1 { font-size:23px }
+ .room-heading button,.room-heading a { font-size:13px }
+ #choices { grid-template-columns:repeat(2,minmax(0,1fr)) }
+ #scores,.waiting #scores { display:grid; grid-template-columns:1fr 1fr; gap:0 12px }
  #tools .toolbar { gap:6px }
  #tools button,#tools select { min-height:42px }
  #palette { gap:4px }
  #palette button { height:32px }
 }
 </style>
+<header><a href="/">← Sidequests</a><span>你画我猜</span></header>
 <main>
-<a href="/">← Sidequests</a>
-<h1>你画我猜</h1>
+<section id="entry">
+<div class="hero"><h1>你画<br><em>我猜。</em></h1><div class="hero-art" aria-hidden="true"><span></span><span></span></div></div>
 <form id="join">
-<label>房间号 <input id="room" required maxlength="8" pattern="[A-Za-z0-9]{4,8}" autocapitalize="characters"></label>
-<label>昵称 <input id="name" required maxlength="16"></label>
-<button>加入房间</button>
+<div class="entry-fields">
+<label>你的名字 <input id="name" required maxlength="16" autocomplete="nickname" placeholder="昵称"></label>
+<label>房间码 <input id="room" maxlength="8" autocomplete="off" autocapitalize="characters" placeholder="加入时填写房间码"></label>
+</div>
+<div class="entry-actions"><button class="primary" value="create">创建房间 ↗</button><button value="join">加入房间 →</button></div>
 </form>
+</section>
 <p id="notice" role="status"></p>
 <section id="game" hidden>
-<div class="toolbar"><strong id="roomLabel"></strong><button id="invite">复制邀请链接</button><a href="./">退出房间</a></div>
-<p id="summary" aria-live="polite"></p>
-<div id="choices"></div>
-<div class="layout">
-<div>
+<div class="room-heading"><div><div id="roomLabel"></div><h1 id="phaseTitle">等待开局</h1></div><div class="toolbar"><button id="invite">复制邀请</button><a href="./">离开</a></div></div>
+<div class="turn-banner" id="turn" hidden><p id="summary" aria-live="polite"></p><span id="timer"></span></div>
+<div id="choices" hidden></div>
+<div class="layout" id="layout">
+<div id="play" hidden>
 <canvas id="board" width="800" height="500" aria-label="画板"></canvas>
 <div id="tools" hidden>
 <div class="toolbar">
@@ -63,11 +125,11 @@ small { color:#bbc8b3 }
 </div>
 <details id="colorPicker"><summary>颜色 · 100 色</summary><div id="palette" role="group" aria-label="画笔颜色"></div></details>
 </div>
-<form id="guess" hidden><input id="answer" required maxlength="20" autocomplete="off" placeholder="输入完整词语" aria-label="你的猜词"><button>提交</button></form>
+<form id="guess" hidden><input id="answer" required maxlength="20" autocomplete="off" placeholder="输入完整词语" aria-label="你的猜词"><button class="primary">猜词</button></form>
 </div>
-<aside><strong>积分</strong><ol id="scores"></ol><button id="start" hidden>开始回合</button></aside>
+<aside><div class="section-heading"><h2 id="scoreTitle">玩家</h2><small id="playerCount"></small></div><ol id="scores"></ol><button class="primary" id="start" hidden>开始游戏</button></aside>
 </div>
-<small>猜中得 1 分。画手按猜中的人数得分，全员猜中时画手得 0 分。答案须逐字相同。</small>
+<small class="rules">猜中得 1 分。画手按猜中的人数得分，全员猜中时画手得 0 分。答案须逐字相同。</small>
 </section>
 </main>
 <script>
@@ -76,28 +138,28 @@ const board = $('board'), ctx = board.getContext('2d')
 let room, token, state, pending = [], previous, chain = Promise.resolve(), painted = 0, paintRound
 const storageKey = code => 'drawguess:' + code
 const roomParam = new URLSearchParams(location.search).get('room')
-$('room').value = (roomParam || Math.random().toString(36).slice(2,8)).toUpperCase()
+$('room').value = (roomParam || '').toUpperCase()
 $('name').value = localStorage.getItem('drawguess:name') || ''
 async function api(body) {
   const response = await fetch('./api', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})
   return response.json()
 }
-async function join() {
+async function join(action) {
   const code = $('room').value.toUpperCase(), name = $('name').value
   try {
-    const result = await api({Action:'join', Room:code, Name:name, Token:localStorage.getItem(storageKey(code))})
+    const result = await api({Action:action, Room:code, Name:name, Token:action === 'join' ? localStorage.getItem(storageKey(code)) : ''})
     if (result.Error) throw Error(result.Error)
-    room = code; token = result.Token
+    room = result.Room; token = result.Token
     localStorage.setItem(storageKey(room), token)
     localStorage.setItem('drawguess:name', name)
     history.replaceState(null, '', '?room=' + room)
-    $('join').hidden = true; $('game').hidden = false
+    $('entry').hidden = true; $('notice').textContent = ''; $('game').hidden = false
     $('roomLabel').textContent = '房间 ' + room
     send('state')
   } catch (error) { $('notice').textContent = error.message }
 }
-$('join').onsubmit = event => { event.preventDefault(); join() }
-if (roomParam && localStorage.getItem(storageKey($('room').value))) join()
+$('join').onsubmit = event => { event.preventDefault(); join(event.submitter?.value || (roomParam ? 'join' : 'create')) }
+if (roomParam && localStorage.getItem(storageKey($('room').value))) join('join')
 function send(Action, data = {}) {
   const Round = state?.Round
   chain = chain.then(async () => {
@@ -175,11 +237,12 @@ function summary() {
   if (!state) return
   const {Phase, Word, Characters, End, Solved, Eligible, Winners, Round, TotalRounds} = state
   const timer = Math.max(0, Math.ceil((End - Date.now()) / 1000))
+  $('timer').textContent = Phase === 'drawing' || Phase === 'picking' ? timer + ' 秒' : ''
   $('summary').textContent = (Round ? '第 ' + Round + ' / ' + TotalRounds + ' 轮 · ' : '') + (Phase === 'waiting' ? '等待开局' :
-    Phase === 'picking' ? (state.Drawer === state.You ? '选择一个词来画' : '画手正在选词') + ' · ' + timer + ' 秒' :
+    Phase === 'picking' ? (state.Drawer === state.You ? '选择一个词来画' : '画手正在选词') :
     Phase === 'finished' ? '游戏结束 · 获胜：' + Winners.join('、') + ' · 答案：' + Word :
     Phase === 'result' ? '答案：' + Word + ' · ' + Solved + '/' + Eligible + ' 人猜中' :
-    (drawing() ? '请画：' + Word : state.Correct ? '你已猜中' : '提示：' + Characters + ' 个字') + ' · ' + timer + ' 秒')
+    (drawing() ? '请画：' + Word : state.Correct ? '你已猜中' : '提示：' + Characters + ' 个字'))
 }
 setInterval(summary, 250)
 let choiceRound
@@ -187,12 +250,20 @@ function render() {
   const {Phase, Round, Strokes, Choices, You, Players, Drawer, Correct} = state
   summary()
   const ownDrawing = drawing()
+  const waiting = Phase === 'waiting'
+  $('phaseTitle').textContent = ({waiting:'等待开局',picking:'选择题目',drawing:'正在绘画',result:'回合结束',finished:'游戏结束'})[Phase]
+  $('layout').classList.toggle('waiting',waiting)
+  $('play').hidden = waiting || Phase === 'picking'
+  $('turn').hidden = waiting
+  $('choices').hidden = !Choices?.length
+  $('scoreTitle').textContent = waiting ? '玩家' : '积分榜'
+  $('playerCount').textContent = Players.length + ' 人'
   $('tools').hidden = !ownDrawing
   board.classList.toggle('drawing', ownDrawing)
   $('guess').hidden = Phase !== 'drawing' || ownDrawing || Correct
   $('start').hidden = You !== 0 || (Phase !== 'waiting' && Phase !== 'result')
   $('start').disabled = Players.length < 2
-  $('start').textContent = Round ? '下一轮' : '开始回合'
+  $('start').textContent = Round ? '下一轮' : '开始游戏'
   if (!Choices?.length) { $('choices').replaceChildren(); choiceRound = undefined }
   else if (Round !== choiceRound) {
     choiceRound = Round
@@ -205,8 +276,17 @@ function render() {
   }
   $('scores').replaceChildren(...Players.map((p, i) => {
     const li = document.createElement('li')
-    li.textContent = p.Name + (i === You ? '（你）' : '') +
-      (Round && i === Drawer ? ' · 画手' : '') + ' · ' + p.Score + ' 分'
+    const identity = document.createElement('div')
+    const name = document.createElement('strong')
+    name.textContent = p.Name + (i === You ? '（你）' : '')
+    const role = document.createElement('small')
+    role.textContent = Round && i === Drawer ? '画手' : i === 0 ? '房主' : ''
+    identity.append(name, role)
+    const score = document.createElement('span')
+    score.className = 'points'
+    score.textContent = waiting ? '' : p.Score + ' 分'
+    li.classList.toggle('active', Boolean(Round && i === Drawer))
+    li.append(identity, score)
     return li
   }))
   if (paintRound !== Round || painted > (Strokes?.length || 0) || ownDrawing) {
