@@ -35,6 +35,7 @@ export const ERROR_MESSAGES = {
   room_not_found: '房间不存在',
   wrong_password: '密码错误',
   bad_credentials: '凭据不正确（房间号 / 玩家名 / 密码）',
+  room_limit: '已达到 100 个活跃房间，请加入现有房间或稍后再试',
   room_full: '房间已满（最多 10 人）',
   room_started: '房间已开局，无法加入',
   not_host: '只有房主可以执行此操作',

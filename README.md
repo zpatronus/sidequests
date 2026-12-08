@@ -40,6 +40,10 @@ Build with `go build -trimpath -o bin/server .` and run `./bin/server`. The serv
 
 Mount persistent storage at `/data`. Leave `SIDEQUESTS_STORAGE` unset to use SQLite. The default Go build can open SQLite with CGO disabled.
 
+### Blind Box
+
+`/blind-box/` stores draws, prize placement, openings, and per-draw hashes of browser cookies and IPs in the shared SQLite database. Draws expire seven days after creation. Set `BLIND_BOX_TRUST_CF_IP=1` when serving through the trusted Deplexo/Cloudflare path and direct access to the origin is blocked. This uses `CF-Connecting-IP` as the visitor address. Without that setting the app uses the socket peer address.
+
 ## Adding an app
 
 Put its Go handler and embedded assets in `internal/<name>`, mount it in `main.go`, and add a card to `web/index.html`. Browser links and requests must use the app's public prefix.

@@ -78,6 +78,7 @@ export const ERROR_MESSAGES = {
   bad_password: '玩家密码需为1–6位字母或数字',
   bad_avatar: '请选择有效的头像',
   not_waiting: '游戏已开始，无法更换头像',
+  room_limit: '已达到 100 个活跃房间，请加入现有房间或稍后再试',
   room_full: '房间已满（最多10人）',
   bad_credentials: '玩家验证失败（或密码错误）',
   room_not_found: '房间不存在',

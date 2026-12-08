@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1b1e19">
+<title>盲盒 · Sidequests</title>
+<link rel="icon" href="/favicon.png">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header><a href="/">← Sidequests</a><span>盲盒</span></header>
+<main>
+<section id="entry">
+  <div class="hero">
+    <h1>抢<em>盲盒。</em></h1>
+    <div class="hero-art" aria-hidden="true"><i></i><i></i><i></i></div>
+  </div>
+  <div class="entry-actions">
+    <button id="join-tab" class="primary">加入盲盒</button>
+    <button id="create-tab">创建盲盒</button>
+  </div>
+  <form id="entry-form">
+    <div class="fields">
+      <label id="code-field">邀请码<input id="code" maxlength="120" autocomplete="off" placeholder="粘贴链接或输入 12 位邀请码"></label>
+      <label>你的 ID <span id="name-count" class="hint">0 / 10</span><input id="name" maxlength="20" required autocomplete="nickname" placeholder="最多 10 个英文字符或 5 个汉字"></label>
+    </div>
+    <div id="create-fields" hidden>
+      <div class="fields">
+        <label>盲盒名称<input id="title" maxlength="60" value="来抢盲盒"></label>
+        <label>盒子数量<input id="total" type="number" min="1" max="5000" value="1000"></label>
+      </div>
+      <fieldset>
+        <legend>奖品</legend>
+        <div id="prizes"></div>
+        <button id="add-prize" type="button">＋ 添加奖品</button>
+        <button id="cmu-example" type="button">填入 CMU 示例</button>
+        <p id="empty-count" class="hint"></p>
+      </fieldset>
+      <fieldset>
+        <legend>每人开启频率</legend>
+        <div class="fields">
+          <label>时间范围<select id="unit"><option value="once">整场仅一次</option><option value="day">每 24 小时一次</option><option value="hour">每小时</option><option value="minute">每分钟</option><option value="second">每秒</option></select></label>
+          <label id="count-field" hidden>次数<input id="count" type="number" min="1" max="3600" value="1"></label>
+        </div>
+        <p class="hint">每次点击只开一盒，两次成功开盒至少间隔一秒。盲盒创建七天后删除。</p>
+      </fieldset>
+    </div>
+    <button id="entry-submit" class="primary">进入盲盒</button>
+  </form>
+</section>
+<section id="room" hidden>
+  <div class="room-heading">
+    <div><div class="hint" id="room-code"></div><h1 id="room-title"></h1></div>
+    <div class="room-actions"><button id="invite">复制邀请</button><a href="./">离开</a></div>
+  </div>
+  <div class="board-bar">
+    <div><strong id="remaining"></strong><span id="identity" class="hint"></span></div>
+    <span id="connection" class="hint" role="status">正在连接</span>
+  </div>
+  <div class="board-legend">
+    <span><i class="icon sealed" aria-hidden="true"></i>未开启</span>
+    <span><i class="icon empty" aria-hidden="true"></i>空盒</span>
+    <span><i class="icon gift" aria-hidden="true"></i>有奖品</span>
+    <time id="deadline"></time>
+  </div>
+  <p id="room-notice" role="status"></p>
+  <div id="board" aria-label="盲盒看板"></div>
+</section>
+<p id="entry-notice" role="status"></p>
+</main>
+<dialog id="reveal">
+  <div class="reveal-art"><i class="icon gift" aria-hidden="true"></i></div>
+  <h2 id="result-title"></h2>
+  <p id="result-item"></p>
+  <p id="result-player" class="hint"></p>
+  <p id="screenshot" hidden>请截图保存中奖结果，并联系盲盒创建者领奖。</p>
+  <p id="reveal-wait" class="hint" hidden>请稍等，关闭按钮将在 3 秒后出现。</p>
+  <button id="reveal-close" class="primary">关闭</button>
+</dialog>
+</body>
+</html>

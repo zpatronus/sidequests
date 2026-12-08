@@ -205,6 +205,24 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) update(c command, now time.Time) (any, error) {
 	if c.Action == "create" {
+		count := 0
+		if s.db != nil {
+			active, err := s.db.CountActive("drawguess", now)
+			if err != nil {
+				return nil, err
+			}
+			count = active
+		} else {
+			for _, room := range s.rooms {
+				if now.Sub(room.Active) < idleLimit {
+					count++
+				}
+			}
+		}
+		if count >= roomdb.MaxActiveRooms {
+			return map[string]string{"Error": "已达到 100 个活跃房间，请加入现有房间或稍后再试"}, nil
+		}
+
 		for {
 			var code [3]byte
 			if _, err := rand.Read(code[:]); err != nil {

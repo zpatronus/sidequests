@@ -118,3 +118,32 @@ func TestNightPrivateRevealAndResult(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func TestActiveRoomLimit(t *testing.T) {
+	for _, game := range []string{"onenight", "avalon"} {
+		for _, persistent := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/sqlite=%t", game, persistent), func(t *testing.T) {
+				now := time.Now()
+				s := &server{game: game, memory: map[string]entry{}, now: func() time.Time { return now }}
+				if persistent {
+					db, err := roomdb.Open(filepath.Join(t.TempDir(), "rooms.sqlite3"))
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer db.Close()
+					s.db = db
+				}
+				for i := range roomdb.MaxActiveRooms {
+					requireOK(t, request(t, s, "create_or_join_room", "host", obj{"roomid": fmt.Sprint(i)}))
+				}
+				out := request(t, s, "create_or_join_room", "host", obj{"roomid": "extra"})
+				if out["error"] != "room_limit" && out["message"] != "room_limit" {
+					t.Fatal(out)
+				}
+				requireOK(t, request(t, s, "create_or_join_room", "guest", obj{"roomid": "0"}))
+				now = now.Add(lifetime)
+				requireOK(t, request(t, s, "create_or_join_room", "host", obj{"roomid": "extra"}))
+			})
+		}
+	}
+}

@@ -167,3 +167,36 @@ func TestLegacySeatUpgradesToPIN(t *testing.T) {
 	}
 
 }
+
+func TestActiveRoomLimit(t *testing.T) {
+	now := time.Now()
+	s := &server{rooms: map[string]*game{}}
+	act := func(c command) map[string]string {
+		t.Helper()
+		out, err := s.update(c, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.(map[string]string)
+	}
+	create := command{Action: "create", Name: "Host", PIN: "1234"}
+	first := act(create)["Room"]
+	if first == "" {
+		t.Fatal("first room was not created")
+	}
+	for i := 1; i < roomdb.MaxActiveRooms; i++ {
+		if out := act(create); out["Room"] == "" {
+			t.Fatal(out)
+		}
+	}
+	if out := act(create); out["Error"] == "" {
+		t.Fatal(out)
+	}
+	if out := act(command{Action: "join", Room: first, Name: "Guest", PIN: "2345"}); out["Room"] != first {
+		t.Fatal(out)
+	}
+	now = now.Add(idleLimit)
+	if out := act(create); out["Room"] == "" {
+		t.Fatal(out)
+	}
+}

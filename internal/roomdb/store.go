@@ -181,3 +181,13 @@ func (s *Store) ReadActive(game, code string, now time.Time) ([]byte, error) {
 	}
 	return data, err
 }
+
+// MaxActiveRooms is the maximum number of rooms each game can admit.
+const MaxActiveRooms = 100
+
+// CountActive excludes expired snapshots even before the next sweep.
+func (s *Store) CountActive(game string, now time.Time) (int, error) {
+	var count int
+	err := s.db.QueryRow("SELECT count(*) FROM room_snapshots WHERE game=? AND expires>?", game, now.UnixNano()).Scan(&count)
+	return count, err
+}

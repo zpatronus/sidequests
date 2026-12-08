@@ -1,0 +1,183 @@
+package blindbox
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/zpatronus/sidequests/internal/roomdb"
+)
+
+func call(t *testing.T, next http.HandlerFunc, addr string, cookie *http.Cookie, c command) *httptest.ResponseRecorder {
+	t.Helper()
+	data, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := httptest.NewRequest("POST", "https://test.example/", bytes.NewReader(data))
+	query.RemoteAddr = addr + ":1234"
+	query.Header.Set("Content-Type", "application/json")
+	if cookie != nil {
+		query.AddCookie(cookie)
+	}
+	response := httptest.NewRecorder()
+	next(response, query)
+	return response
+}
+
+func unpack[T any](t *testing.T, response *httptest.ResponseRecorder, status int) T {
+	t.Helper()
+	if response.Code != status {
+		t.Fatalf("got HTTP %d, want %d: %s", response.Code, status, response.Body)
+	}
+	var value T
+	if err := json.Unmarshal(response.Body.Bytes(), &value); err != nil {
+		t.Fatal(err)
+	}
+	return value
+}
+
+func TestBlindBoxLifecycle(t *testing.T) {
+	var now = time.Now()
+	path := filepath.Join(t.TempDir(), "rooms.sqlite")
+	start := func() *server {
+		db, err := roomdb.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &server{db: db, now: func() time.Time { return now }, listeners: map[string]map[chan event]struct{}{}}
+	}
+	s := start()
+	defer func() { s.db.Close() }()
+	create := call(t, s.entry(true), "192.0.2.1", nil, command{Title: "校园礼物", Name: "Alex小林12", Total: 4, Prizes: []prize{{"校庆明信片", 2}}, Rule: rule{"hour", 2}})
+	host := create.Result().Cookies()[0]
+	lobby := unpack[board](t, create, 200)
+	if lobby.Total != 4 || len(lobby.Boxes) != 0 || strings.Contains(create.Body.String(), "校庆明信片") {
+		t.Fatal(create.Body)
+	}
+	joined := call(t, s.entry(false), "192.0.2.1", nil, command{Code: lobby.Code, Name: "同学"})
+	guest := joined.Result().Cookies()[0]
+	unpack[board](t, joined, 200)
+	open := func(addr string, cookie *http.Cookie, number int, request int) *httptest.ResponseRecorder {
+		return call(t, s.open, addr, cookie, command{Code: lobby.Code, Number: number, Request: fmt.Sprintf("%064x", request)})
+	}
+	updates := make(chan event, 4)
+	s.listeners[lobby.Code] = map[chan event]struct{}{updates: {}}
+	first := unpack[event](t, open("192.0.2.1", host, 1, 1), 200)
+	select {
+	case e := <-updates:
+		if e != first {
+			t.Fatal(e)
+		}
+	default:
+		t.Fatal("opening was not broadcast")
+	}
+	if retry := unpack[event](t, open("192.0.2.1", host, 1, 1), 200); retry != first {
+		t.Fatal(retry)
+	}
+	unpack[apiError](t, open("192.0.2.1", guest, 1, 2), 409)
+	unpack[apiError](t, open("192.0.2.1", guest, 2, 3), 429)
+	unpack[apiError](t, open("192.0.2.3", host, 2, 4), 429)
+	now = now.Add(time.Second)
+	unpack[event](t, open("192.0.2.1", guest, 2, 5), 200)
+	now = now.Add(time.Second)
+	s.db.Close()
+	s = start()
+	unpack[apiError](t, open("192.0.2.1", host, 3, 6), 429)
+	resumed := unpack[board](t, call(t, s.entry(false), "192.0.2.3", host, command{Code: lobby.Code}), 200)
+	if resumed.Opened != 2 || resumed.Boxes[0].By != "Alex小林12" || resumed.Boxes[1].By != "同学" {
+		t.Fatal(resumed)
+	}
+	now = now.Add(time.Hour)
+	unpack[event](t, open("192.0.2.1", host, 3, 7), 200)
+	now = now.Add(time.Second)
+	unpack[event](t, open("192.0.2.1", host, 4, 8), 200)
+	finished := unpack[board](t, call(t, s.entry(false), "192.0.2.3", host, command{Code: lobby.Code}), 200)
+	prizes := 0
+	for _, box := range finished.Boxes {
+		if box.Prize != "" {
+			prizes++
+		}
+	}
+	if finished.Opened != 4 || prizes != 2 || !finished.Ends.Equal(lobby.Ends) {
+		t.Fatal(finished)
+	}
+	now = lobby.Ends
+	unpack[apiError](t, call(t, s.entry(false), "192.0.2.3", host, command{Code: lobby.Code}), 404)
+	if err := s.db.Sweep(gameKey, now); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConcurrentClaimsAndLiveSnapshot(t *testing.T) {
+	now := time.Now()
+	s := &server{rooms: map[string]*draw{}, listeners: map[string]map[chan event]struct{}{}, now: func() time.Time { return now }}
+	created := call(t, s.entry(true), "192.0.2.1", nil, command{Title: "礼物", Name: "Alpha", Total: 2, Rule: rule{"day", 1}})
+	lobby := unpack[board](t, created, 200)
+	guest := call(t, s.entry(false), "192.0.2.2", nil, command{Code: lobby.Code, Name: "Beta"})
+	cookies := []*http.Cookie{created.Result().Cookies()[0], guest.Result().Cookies()[0]}
+	responses := make(chan int, 2)
+	var waiting sync.WaitGroup
+	for index, cookie := range cookies {
+		waiting.Add(1)
+		go func() {
+			defer waiting.Done()
+			response := call(t, s.open, fmt.Sprintf("192.0.2.%d", index+1), cookie, command{Code: lobby.Code, Number: 1, Request: fmt.Sprintf("%064x", index+1)})
+			responses <- response.Code
+		}()
+	}
+	waiting.Wait()
+	a, b := <-responses, <-responses
+	if (a != 200 || b != 409) && (a != 409 || b != 200) {
+		t.Fatalf("claim results: %d, %d", a, b)
+	}
+
+	response := httptest.NewRecorder()
+	// A canceled request still sends its initial snapshot before exiting.
+	request := httptest.NewRequest("GET", "/api/events/"+lobby.Code, nil)
+	request.SetPathValue("code", lobby.Code)
+	request.AddCookie(cookies[0])
+	ctx, cancel := context.WithCancel(request.Context())
+	cancel()
+	s.events(response, request.WithContext(ctx))
+	reader := bufio.NewScanner(response.Body)
+	if !reader.Scan() || reader.Text() != "event: board" || !reader.Scan() {
+		t.Fatal(response.Body)
+	}
+	var snapshot board
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(reader.Text(), "data: ")), &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Opened != 1 || len(snapshot.Boxes) != 1 || snapshot.Boxes[0].By == "" {
+		t.Fatal(snapshot)
+	}
+}
+
+func TestNameAndTrustedIP(t *testing.T) {
+	for name, expected := range map[string]bool{"Alex小林12": true, "Alex小林123": false, "甲乙丙丁戊": true, "甲乙丙丁戊己": false, "Alex🙂": false} {
+		if nameOK(name) != expected {
+			t.Fatal(name)
+		}
+	}
+	request := httptest.NewRequest("GET", "/", nil)
+	request.RemoteAddr = "10.0.0.3:1234"
+	request.Header.Set("CF-Connecting-IP", "2001:db8::42")
+	local := &server{}
+	proxy := &server{trustCloudflare: true}
+	if local.clientIP(request) != "10.0.0.3" || proxy.clientIP(request) != "2001:db8::42" {
+		t.Fatal("unexpected client IP")
+	}
+	request.Header.Add("CF-Connecting-IP", "192.0.2.2")
+	if proxy.clientIP(request) != "" {
+		t.Fatal("accepted ambiguous client IP")
+	}
+}

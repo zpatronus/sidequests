@@ -210,6 +210,24 @@ func (s *server) run(action string, b obj) (obj, error) {
 	if out["ok"] != true || action == "room_status" {
 		return out, nil
 	}
+	if raw == nil {
+		count := 0
+		if s.db != nil {
+			count, err = s.db.CountActive(s.game, now)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			for _, room := range s.memory {
+				if room.until.After(now) {
+					count++
+				}
+			}
+		}
+		if count >= roomdb.MaxActiveRooms {
+			return s.fail("room_limit"), nil
+		}
+	}
 	next, err := json.Marshal(r)
 	if err != nil {
 		return nil, err
