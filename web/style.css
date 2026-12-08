@@ -185,7 +185,6 @@ button img,.stone img,.playing-card img,.player img{-webkit-user-drag:none}
   clip-path:polygon(0 100%,12% 78%,30% 64%,44% 42%,42% 29%,55% 39%,63% 20%,65% 5%,73% 19%,92% 3%,97% 8%,92% 21%,100% 15%,96% 28%,77% 48%,70% 67%,77% 100%);
 }
 .wolf-ground { position:absolute; inset:80% 0 0; background:#18272d; clip-path:polygon(0 25%,28% 15%,52% 0,74% 18%,100% 6%,100% 100%,0 100%); }
-.draw-card-art { position:relative; height:240px; display:grid; place-items:center; background:radial-gradient(ellipse at center,#385447,transparent 68%); }
-.draw-card-art span { width:160px; height:119px; transform:rotate(-9deg); border:1px solid #b9c599; border-radius:8px; background:linear-gradient(135deg,#e6edd7,#b8caa8); box-shadow:11px 11px #181c17; }
-.draw-card-art span::before { content:""; display:block; width:80px; height:50px; margin:31px auto; border:5px solid #477864; border-top-color:#e08150; border-right-color:#477864; border-radius:48% 60% 43% 28%; transform:rotate(-16deg); }
+.draw-card-art { height:240px; overflow:hidden; background:#343b2d; }
+.draw-card-art img { display:block; width:100%; height:100%; object-fit:cover; object-position:center; }
 @media (max-width: 760px) { .card-art { height: 220px; } }

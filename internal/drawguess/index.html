@@ -21,13 +21,11 @@ h2 { font-size:21px }
 .hero { display:grid; grid-template-columns:1fr 1fr; align-items:center; gap:24px; min-height:240px }
 .hero h1 { font-size:clamp(42px,8vw,92px); line-height:1.05; letter-spacing:-.045em }
 .hero em { font-style:normal; color:var(--gold) }
-.hero-art { position:relative; height:170px; display:grid; place-items:center }
-.hero-art span { position:absolute; width:46%; height:75%; background:#49583b; border:1px solid #827c62; transform:rotate(-13deg) translateX(-25%); box-shadow:0 12px 20px #0003 }
-.hero-art span+span { background:#e0d8b9; transform:rotate(9deg) translateX(25%); display:grid; place-items:center }
-.hero-art span+span::after { content:""; width:50%; height:48%; border:clamp(3px,.6vw,6px) solid #4d795d; border-right-color:#b97655; border-radius:53% 47% 38% 62%; transform:rotate(-18deg) }
+.hero-art { margin:0; height:clamp(180px,25vw,275px); overflow:hidden; background:#343b2d; }
+.hero-art img { display:block; width:100%; height:100%; object-fit:cover; object-position:center; }
 #entry { max-width:1040px; margin:auto }
 #join { padding-top:24px; border-top:1px solid var(--edge) }
-.entry-fields { display:grid; grid-template-columns:1fr 1fr; gap:20px }
+.entry-fields { display:grid; grid-template-columns:1fr 1fr 1fr; gap:20px }
 .entry-fields input { display:block; width:100%; margin-top:8px }
 .entry-actions,.toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:16px 0 }
 .entry-actions { justify-content:flex-end }
@@ -68,6 +66,9 @@ aside { min-width:0; border-top:1px solid var(--edge); padding-top:12px }
 #guess { display:flex; gap:10px; border-top:1px solid var(--line); padding-top:12px; margin-top:12px }
 #answer { flex:1; width:100% }
 #notice { color:#f1bd89; margin-top:10px }
+dialog { color:var(--ink); background:var(--panel); border:1px solid var(--edge); max-width:calc(100% - 32px); padding:22px }
+dialog::backdrop { background:#0009 }
+#pinError { color:#f1bd89 }
 #notice:empty { display:none }
 .rules { display:block; color:var(--muted); border-top:1px solid var(--line); padding-top:10px }
 [hidden] { display:none!important }
@@ -100,10 +101,11 @@ aside { min-width:0; border-top:1px solid var(--edge); padding-top:12px }
 <header><a href="/">← Sidequests</a><span>你画我猜</span></header>
 <main>
 <section id="entry">
-<div class="hero"><h1>你画<br><em>我猜。</em></h1><div class="hero-art" aria-hidden="true"><span></span><span></span></div></div>
+<div class="hero"><h1>你画<br><em>我猜。</em></h1><figure class="hero-art" aria-hidden="true"><img src="./illustration.webp" alt="" width="1200" height="800"></figure></div>
 <form id="join">
 <div class="entry-fields">
-<label>你的名字 <input id="name" required maxlength="16" autocomplete="nickname" placeholder="昵称"></label>
+<label>你的名字 <input id="name" required maxlength="24" autocomplete="nickname" placeholder="昵称"></label>
+<label>房间 PIN <input id="pin" type="text" required inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" placeholder="4 位数字"></label>
 <label>房间码 <input id="room" maxlength="8" autocomplete="off" autocapitalize="characters" placeholder="加入时填写房间码"></label>
 </div>
 <div class="entry-actions"><button class="primary" value="create">创建房间 ↗</button><button value="join">加入房间 →</button></div>
@@ -111,7 +113,7 @@ aside { min-width:0; border-top:1px solid var(--edge); padding-top:12px }
 </section>
 <p id="notice" role="status"></p>
 <section id="game" hidden>
-<div class="room-heading"><div><div id="roomLabel"></div><h1 id="phaseTitle">等待开局</h1></div><div class="toolbar"><button id="invite">复制邀请</button><a href="./">离开</a></div></div>
+<div class="room-heading"><div><div id="roomLabel"></div><h1 id="phaseTitle">等待开局</h1></div><div class="toolbar"><button id="invite">复制邀请</button><button id="changePin">修改 PIN</button><button id="leave">离开</button></div></div>
 <div class="turn-banner" id="turn" hidden><p id="summary" aria-live="polite"></p><span id="timer"></span></div>
 <div id="choices" hidden></div>
 <div class="layout" id="layout">
@@ -131,41 +133,66 @@ aside { min-width:0; border-top:1px solid var(--edge); padding-top:12px }
 </div>
 <small class="rules">猜中得 1 分。画手按猜中的人数得分，全员猜中时画手得 0 分。答案须逐字相同。</small>
 </section>
+<dialog id="pinDialog">
+<form id="pinForm">
+<label>新的 4 位 PIN <input id="newPin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required></label>
+<p id="pinError" role="status"></p>
+<div class="toolbar"><button type="button" id="cancelPin">取消</button><button class="primary">保存</button></div>
+</form>
+</dialog>
 </main>
 <script>
 const $ = id => document.getElementById(id)
 const board = $('board'), ctx = board.getContext('2d')
-let room, token, state, pending = [], previous, chain = Promise.resolve(), painted = 0, paintRound
-const storageKey = code => 'drawguess:' + code
-const roomParam = new URLSearchParams(location.search).get('room')
-$('room').value = (roomParam || '').toUpperCase()
-$('name').value = localStorage.getItem('drawguess:name') || ''
+let room, identity, state, pending = [], previous, chain = Promise.resolve(), painted = 0, paintRound
+const storageKey = 'sidequests-room-login'
+let saved = {}
+try { saved = JSON.parse(localStorage.getItem(storageKey)) || {} } catch {}
+const lastLogin = saved['/draw-guess']
+const roomParam = location.hash.slice(1) || new URLSearchParams(location.search).get('room')
+$('room').value = (roomParam || lastLogin?.room || '').toUpperCase()
+$('name').value = lastLogin?.name || localStorage.getItem('drawguess:name') || ''
+function randomPIN() {
+  const value = new Uint32Array(1)
+  do { crypto.getRandomValues(value) } while (value[0] >= 4294960000)
+  return String(value[0] % 10000).padStart(4,'0')
+}
+$('pin').value = lastLogin?.pin || randomPIN()
+function rememberLogin() {
+  saved = JSON.parse(localStorage.getItem(storageKey)) || {}
+  saved['/draw-guess'] = {room, name:identity.Name, pin:identity.PIN}
+  localStorage.setItem(storageKey, JSON.stringify(saved))
+}
 async function api(body) {
   const response = await fetch('./api', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})
   return response.json()
 }
 async function join(action) {
-  const code = $('room').value.toUpperCase(), name = $('name').value
+  const code = $('room').value.toUpperCase()
+  const login = {Name:$('name').value.trim(), PIN:$('pin').value}
   try {
-    const result = await api({Action:action, Room:code, Name:name, Token:action === 'join' ? localStorage.getItem(storageKey(code)) : ''})
+    const legacyKey = 'drawguess:' + code
+    const legacyToken = action === 'join' ? localStorage.getItem(legacyKey) : null
+    const result = await api({Action:action, Room:code, ...login, ...(legacyToken ? {Token:legacyToken} : {})})
     if (result.Error) throw Error(result.Error)
-    room = result.Room; token = result.Token
-    localStorage.setItem(storageKey(room), token)
-    localStorage.setItem('drawguess:name', name)
-    history.replaceState(null, '', '?room=' + room)
-    $('entry').hidden = true; $('notice').textContent = ''; $('game').hidden = false
+    room = result.Room; identity = login
+    rememberLogin()
+    if (legacyToken) localStorage.removeItem(legacyKey)
+    history.replaceState(null, '', './#' + room)
+    $('entry').hidden = true; $('notice').textContent = ''
+    $('game').hidden = false
     $('roomLabel').textContent = '房间 ' + room
     send('state')
   } catch (error) { $('notice').textContent = error.message }
 }
 $('join').onsubmit = event => { event.preventDefault(); join(event.submitter?.value || (roomParam ? 'join' : 'create')) }
-if (roomParam && localStorage.getItem(storageKey($('room').value))) join('join')
+if (roomParam && $('room').value === lastLogin?.room) join('join')
 function send(Action, data = {}) {
   const Round = state?.Round
   chain = chain.then(async () => {
-    if (!token) return
+    if (!identity) return
     try {
-      const next = await api({Action, Room:room, Token:token, Round, ...data})
+      const next = await api({Action, Room:room, ...identity, Round, ...data})
       if (next.Error) throw Error(next.Error)
       if (Action === 'guess') $('notice').textContent = next.Correct ? '猜对了！' : '还没猜中，再试一次。'
       state = next
@@ -175,7 +202,7 @@ function send(Action, data = {}) {
 }
 let polling = false
 setInterval(() => {
-  if (!token || polling) return
+  if (!identity || polling) return
   const batch = pending.splice(0,128)
   polling = true
   send(batch.length ? 'stroke' : 'state', {Strokes:batch})
@@ -318,6 +345,34 @@ $('guess').onsubmit = event => {
   send('guess', {Guess:$('answer').value})
   $('answer').value = ''
   $('answer').focus()
+}
+async function roomAction(Action, extra = {}) {
+  const result = await api({Action, Room:room, ...identity, ...extra})
+  if (result.Error) throw Error(result.Error)
+}
+$('leave').onclick = async () => {
+  if (!confirm('离开房间？游戏中会保留你的席位。')) return
+  try { await roomAction('leave'); location.href = './' }
+  catch (error) { $('notice').textContent = error.message }
+}
+$('changePin').onclick = () => {
+  $('pinForm').reset()
+  $('pinError').textContent = ''
+  $('pinDialog').showModal()
+}
+$('cancelPin').onclick = () => $('pinDialog').close()
+$('pinForm').onsubmit = async event => {
+  event.preventDefault()
+  const button = event.submitter, NewPIN = $('newPin').value
+  if (button) button.disabled = true
+  try {
+    await roomAction('pin', {NewPIN})
+    identity.PIN = NewPIN
+    $('pin').value = NewPIN
+    rememberLogin()
+    $('pinDialog').close()
+  } catch (error) { $('pinError').textContent = error.message }
+  finally { if (button) button.disabled = false }
 }
 $('invite').onclick = async () => {
   try { await navigator.clipboard.writeText(location.href); $('notice').textContent = '邀请链接已复制' }

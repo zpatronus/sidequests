@@ -144,7 +144,7 @@ import RoleCard from '../components/RoleCard.vue'
         许可证：<a href="https://github.com/zpatronus/one-night-werewolf/blob/main/LICENSE" target="_blank" rel="noopener">AGPL-3.0</a>
       </p>
       <p>
-        线上阿瓦隆：<a href="https://goa.zijuny.dev/" target="_blank" rel="noopener">goa.zijuny.dev</a>
+        线上阿瓦隆：<a href="/god-of-avalon/">God of Avalon</a>
       </p>
     </div>
     <div class="container">

@@ -1,10 +1,11 @@
 package drawguess
 
 import (
-	"github.com/zpatronus/sidequests/internal/roomdb"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/zpatronus/sidequests/internal/roomdb"
 )
 
 func TestWordChoiceAndScoring(t *testing.T) {
@@ -26,13 +27,16 @@ func TestWordChoiceAndScoring(t *testing.T) {
 			if s.rooms["TEST"] == nil {
 				action = "create"
 			}
-			return s.apply(command{Room: "TEST", Action: action, Name: name}, now).(map[string]string)["Token"]
+			if result := s.apply(command{Room: "TEST", Action: action, Name: name, PIN: "0123"}, now).(map[string]string); result["Room"] != "TEST" || result["Token"] != "" {
+				t.Fatal(result)
+			}
+			return name
 		}
 		drawer, a, b := join("甲"), join("乙"), join("丙")
-		send := func(token, action, guess string, pick int) any {
-			return s.apply(command{Room: "TEST", Token: token, Action: action, Round: 1, Guess: guess, Pick: pick}, now)
+		send := func(name, action, guess string, pick int) any {
+			return s.apply(command{Room: "TEST", Name: name, PIN: "0123", Action: action, Round: 1, Guess: guess, Pick: pick}, now)
 		}
-		started := s.apply(command{Room: "TEST", Token: drawer, Action: "start"}, now).(state)
+		started := s.apply(command{Room: "TEST", Name: drawer, PIN: "0123", Action: "start"}, now).(state)
 		if len(started.Choices) != 4 || started.Word != "" {
 			t.Fatal(started)
 		}
@@ -89,46 +93,77 @@ func TestMatchSurvivesRestart(t *testing.T) {
 			}
 			return out
 		}
-		names := []string{"甲", "乙", "丙", "丁"}[:count]
-		tokens := []string{}
+		names := []string{"Alice", "乙", "丙", "丁"}[:count]
 		for _, name := range names {
 			action := "join"
 			if code == "" {
 				action = "create"
 			}
-			result := send(command{Action: action, Name: name}).(map[string]string)
+			result := send(command{Action: action, Name: name, PIN: "0123"}).(map[string]string)
 			code = result["Room"]
-			tokens = append(tokens, result["Token"])
 		}
 		total := count
 		if count <= 3 {
 			total *= 2
 		}
 		for round := 1; round <= total; round++ {
-			phase := send(command{Action: "start", Token: tokens[0], Round: round - 1}).(state)
+			phase := send(command{Action: "start", Name: names[0], PIN: "0123", Round: round - 1}).(state)
 			drawer := (round - 1) % count
 			if phase.Drawer != drawer || phase.TotalRounds != total {
 				t.Fatal(phase)
 			}
 			s.db.Close()
 			s = open()
-			pick := send(command{Action: "pick", Token: tokens[drawer], Round: round, Pick: 1}).(state)
+			if round == 1 {
+				if result := send(command{Action: "join", Name: names[0], PIN: "4321"}).(map[string]string); result["Error"] == "" {
+					t.Fatal(result)
+				}
+				if result := send(command{Action: "join", Name: names[0], PIN: "0123"}).(map[string]string); result["Room"] != code || result["Token"] != "" {
+					t.Fatal(result)
+				}
+			}
+			pick := send(command{Action: "pick", Name: names[drawer], PIN: "0123", Round: round, Pick: 1}).(state)
 			if pick.Word == "" {
 				t.Fatal(pick)
 			}
-			for i, token := range tokens {
+			for i, name := range names {
 				if i != drawer {
-					send(command{Action: "guess", Round: round, Token: token, Guess: pick.Word})
+					send(command{Action: "guess", Round: round, Name: name, PIN: "0123", Guess: pick.Word})
 				}
 			}
 		}
-		result := send(command{Action: "state", Token: tokens[0]}).(state)
+		result := send(command{Action: "state", Name: names[0], PIN: "0123"}).(state)
 		if result.Phase != "finished" || len(result.Winners) != count {
 			t.Fatal(result)
 		}
-		if _, ok := send(command{Action: "start", Token: tokens[0], Round: total}).(state); ok {
+		if _, ok := send(command{Action: "start", Name: names[0], PIN: "0123", Round: total}).(state); ok {
 			t.Fatal("extra turn permitted")
 		}
 		s.db.Close()
 	}
+}
+
+func TestLegacySeatUpgradesToPIN(t *testing.T) {
+	now := time.Now()
+	s := &server{rooms: map[string]*game{"TEST": {Phase: "waiting", Active: now, Players: []*player{{Name: "Alice", Token: "old-token"}}}}}
+	login := s.apply(command{Action: "join", Room: "TEST", Name: "Alice", PIN: "0123", Token: "old-token"}, now).(map[string]string)
+	if login["Room"] != "TEST" || login["Token"] != "" {
+		t.Fatal(login)
+	}
+	if _, ok := s.apply(command{Action: "state", Room: "TEST", Token: "old-token"}, now).(state); ok {
+		t.Fatal("legacy token authenticated gameplay")
+	}
+	if _, ok := s.apply(command{Action: "state", Room: "TEST", Name: "ALICE", PIN: "0123"}, now).(state); !ok {
+		t.Fatal("PIN failed after migration")
+	}
+	if result := s.apply(command{Action: "pin", Room: "TEST", Name: "Alice", PIN: "0123", NewPIN: "9876"}, now).(map[string]string); result["Room"] != "TEST" {
+		t.Fatal(result)
+	}
+	if _, ok := s.apply(command{Action: "state", Room: "TEST", Name: "Alice", PIN: "0123"}, now).(state); ok {
+		t.Fatal("old PIN still works")
+	}
+	if _, ok := s.apply(command{Action: "state", Room: "TEST", Name: "alice", PIN: "9876"}, now).(state); !ok {
+		t.Fatal("new PIN failed")
+	}
+
 }

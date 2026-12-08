@@ -3,10 +3,11 @@ package drawguess
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
-	"github.com/zpatronus/sidequests/internal/roomdb"
 	randv2 "math/rand/v2"
 	"net/http"
 	"regexp"
@@ -14,9 +15,11 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/zpatronus/sidequests/internal/roomdb"
 )
 
-//go:embed index.html words.txt
+//go:embed index.html words.txt illustration.webp
 var files embed.FS
 var bank = func() []string {
 	data, err := files.ReadFile("words.txt")
@@ -28,13 +31,16 @@ var bank = func() []string {
 var roomCode = regexp.MustCompile("^[A-Z0-9]{4,8}$")
 var chinese = regexp.MustCompile("^[一-龥]{1,16}$")
 
+func pinDigest(token, pin string) [32]byte { return sha256.Sum256([]byte(token + ":" + pin)) }
+
 const idleLimit = 15 * time.Minute
 const roundLimit = 90 * time.Second
 
 type player struct {
-	Name  string
-	Score int
-	Token string
+	Name    string
+	Score   int
+	Token   string
+	PINHash []byte
 }
 type stroke struct {
 	X, Y, U, V float64
@@ -56,6 +62,7 @@ type game struct {
 }
 type command struct {
 	Action, Room, Name, Token, Guess string
+	PIN, NewPIN                      string
 	Pick                             int
 	Round                            int
 	Strokes                          []stroke
@@ -76,14 +83,20 @@ type state struct {
 	You                                         int
 	Correct                                     bool
 }
+type pinAttempts struct {
+	count int
+	until time.Time
+}
+
 type server struct {
 	sync.Mutex
-	rooms map[string]*game
-	db    *roomdb.Store
+	rooms    map[string]*game
+	db       *roomdb.Store
+	attempts map[string]pinAttempts
 }
 
 func Handler(ctx context.Context, db *roomdb.Store) http.Handler {
-	s := &server{rooms: map[string]*game{}, db: db}
+	s := &server{rooms: map[string]*game{}, db: db, attempts: map[string]pinAttempts{}}
 	if ctx.Done() != nil {
 		go s.maintain(ctx)
 	}
@@ -92,6 +105,10 @@ func Handler(ctx context.Context, db *roomdb.Store) http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		data, _ := files.ReadFile("index.html")
 		w.Write(data)
+	})
+	mux.HandleFunc("GET /illustration.webp", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		http.ServeFileFS(w, r, files, "illustration.webp")
 	})
 	mux.HandleFunc("POST /api", s.api)
 	return mux
@@ -106,6 +123,11 @@ func (s *server) maintain(ctx context.Context) {
 			return
 		case now := <-tick.C:
 			s.Lock()
+			for key, attempt := range s.attempts {
+				if !now.Before(attempt.until) {
+					delete(s.attempts, key)
+				}
+			}
 			if s.db != nil {
 				_ = s.db.Sweep("drawguess", now)
 			}
@@ -268,32 +290,30 @@ func (s *server) apply(c command, now time.Time) any {
 			}
 		}
 	}
+	c.Name = strings.TrimSpace(c.Name)
+	entering := c.Action == "create" || c.Action == "join"
+	if !roomdb.ValidLogin(c.Name, c.PIN) {
+		return fail("请输入用户名和 4 位数字 PIN，用户名最多 24 个字符")
+	}
 	seat := -1
+	var p *player
 	if g != nil {
-		for i, p := range g.Players {
-			if p.Token == c.Token {
-				seat = i
+		for i, candidate := range g.Players {
+			if strings.ToLower(candidate.Name) == strings.ToLower(c.Name) {
+				seat, p = i, candidate
 				break
 			}
 		}
 	}
-	if (c.Action == "create" || c.Action == "join") && seat < 0 {
+	if p == nil {
+		if !entering {
+			return fail("房间已失效，请重新加入")
+		}
 		if g == nil && c.Action == "join" {
 			return fail("找不到这个房间，请检查房间码")
 		}
-		c.Name = strings.TrimSpace(c.Name)
-		if !chinese.MatchString(c.Name) {
-			return fail("请输入 1 至 16 个汉字作为昵称")
-		}
 		if g != nil && (g.Phase != "waiting" || len(g.Players) >= 12) {
 			return fail("游戏已开始或房间已满，请换一个房间")
-		}
-		if g != nil {
-			for _, p := range g.Players {
-				if p.Name == c.Name {
-					return fail("这个昵称已被使用")
-				}
-			}
 		}
 		var key [24]byte
 		if _, err := rand.Read(key[:]); err != nil {
@@ -303,18 +323,53 @@ func (s *server) apply(c command, now time.Time) any {
 			g = &game{Phase: "waiting", Used: map[string]bool{}}
 			s.rooms[c.Room] = g
 		}
-		seat = len(g.Players)
-		p := &player{Name: c.Name, Token: hex.EncodeToString(key[:])}
+		p = &player{Name: c.Name, Token: hex.EncodeToString(key[:])}
+		hash := pinDigest(p.Token, c.PIN)
+		p.PINHash = hash[:]
 		g.Players = append(g.Players, p)
 		g.Active = now
-		return map[string]string{"Token": p.Token, "Room": c.Room}
+		return map[string]string{"Room": c.Room}
 	}
-	if seat < 0 {
-		return fail("房间已失效，请重新加入")
+	hash := pinDigest(p.Token, c.PIN)
+	if len(p.PINHash) == 0 && c.Action == "join" && subtle.ConstantTimeCompare([]byte(c.Token), []byte(p.Token)) == 1 {
+		p.PINHash = hash[:]
+	} else {
+		attempt := s.attempts[p.Token]
+		if !now.Before(attempt.until) {
+			attempt = pinAttempts{until: now.Add(time.Minute)}
+		}
+		if attempt.count >= 5 {
+			return fail("PIN 尝试过多，请稍后再试")
+		}
+		if subtle.ConstantTimeCompare(hash[:], p.PINHash) != 1 {
+			if s.attempts == nil {
+				s.attempts = map[string]pinAttempts{}
+			}
+			attempt.count++
+			s.attempts[p.Token] = attempt
+			return fail("这个昵称的 PIN 不正确")
+		}
+		delete(s.attempts, p.Token)
 	}
-	p := g.Players[seat]
-	if c.Action == "join" {
-		return map[string]string{"Token": p.Token, "Room": c.Room}
+	if entering {
+		g.Active = now
+		return map[string]string{"Room": c.Room}
+	}
+	if c.Action == "pin" {
+		if !roomdb.ValidLogin(c.Name, c.NewPIN) {
+			return fail("新 PIN 必须是 4 位数字")
+		}
+		next := pinDigest(p.Token, c.NewPIN)
+		p.PINHash = next[:]
+		g.Active = now
+		return map[string]string{"Room": c.Room}
+	}
+	if c.Action == "leave" {
+		if g.Phase == "waiting" {
+			g.Players = append(g.Players[:seat], g.Players[seat+1:]...)
+			g.Active = now
+		}
+		return map[string]string{"Room": c.Room}
 	}
 	if c.Action != "state" && c.Round != g.Round {
 		return fail("回合已更新")
