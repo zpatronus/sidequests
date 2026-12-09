@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" fill="none">
+  <defs>
+    <radialGradient id="desk" cx=".5" cy=".52" r=".75">
+      <stop stop-color="#52654b"/>
+      <stop offset="1" stop-color="#25342c"/>
+    </radialGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#fff0ca"/>
+      <stop offset="1" stop-color="#e6d3a7"/>
+    </linearGradient>
+    <pattern id="desk-lines" width="127" height="68" patternUnits="userSpaceOnUse">
+      <path d="M6 15h38m31 1h42M40 35h51M10 55h15m53 2h31" stroke="#d5ce9a" stroke-opacity=".13" stroke-width="1.5" stroke-linecap="round"/>
+    </pattern>
+    <pattern id="paper-lines" width="30" height="30" patternUnits="userSpaceOnUse">
+      <path d="M0 30V0h30" stroke="#b89e74" stroke-opacity=".26"/>
+    </pattern>
+    <g id="pencil" stroke-linejoin="round">
+      <path d="M0-11h230l37 11-37 11H0Z" fill="currentColor" stroke="#40372b" stroke-width="2"/>
+      <path d="M15-6h211m-211 12h211" stroke="#fff4cb" stroke-opacity=".38" stroke-width="2"/>
+      <path d="M230-11 267 0l-37 11 5-6-5-5 5-5Z" fill="#e9c98a" stroke="#604b33" stroke-width="1.4"/>
+      <path d="m254-4 13 4-13 4Z" fill="#37342b"/>
+      <path d="M0-11h15v22H0a4 4 0 0 1-4-4V-7a4 4 0 0 1 4-4Z" fill="#b7a182"/>
+    </g>
+  </defs>
+  <path fill="url(#desk)" d="M0 0h1200v800H0z"/>
+  <path fill="url(#desk-lines)" d="M0 0h1200v800H0z"/>
+  <path d="m-44 681 1200-252M9 385l1191-242" stroke="#354433" stroke-width="3" opacity=".65"/>
+  <g transform="rotate(-8 593 401)">
+    <path d="M262 172h674v475H262Z" fill="#182820" opacity=".45" transform="translate(15 20)"/>
+    <path d="M260 167h674v475H260Z" fill="#bea679" stroke="#574b35" stroke-width="2"/>
+    <path d="M257 157h674v475H257Z" fill="url(#paper)" stroke="#79694d" stroke-width="2"/>
+    <path d="M274 176h640v437H274Z" fill="url(#paper-lines)"/>
+    <path d="M294 172v447" stroke="#c88472" stroke-opacity=".48" stroke-width="2"/>
+    <g fill="#476858" opacity=".58">
+      <circle cx="277" cy="198" r="4"/><circle cx="277" cy="228" r="4"/><circle cx="277" cy="258" r="4"/>
+      <circle cx="277" cy="288" r="4"/><circle cx="277" cy="318" r="4"/><circle cx="277" cy="348" r="4"/>
+      <circle cx="277" cy="378" r="4"/><circle cx="277" cy="408" r="4"/><circle cx="277" cy="438" r="4"/>
+      <circle cx="277" cy="468" r="4"/><circle cx="277" cy="498" r="4"/><circle cx="277" cy="528" r="4"/>
+      <circle cx="277" cy="558" r="4"/><circle cx="277" cy="588" r="4"/>
+    </g>
+    <g stroke-linecap="round" stroke-linejoin="round">
+      <path d="M549 324c-37-17-75-17-115-3l-35-63-20 89c-31 28-42 62-32 100 12 46 67 80 137 80 72 0 129-31 146-77 14-36 9-70-15-100l-8-92Z" fill="#e8b671"/>
+      <path d="m387 328 13-55 29 49m131 3 40-52 6 59" stroke="#be7154" stroke-width="7"/>
+      <path d="M549 324c-37-17-75-17-115-3l-35-63-20 89c-31 28-42 62-32 100 12 46 67 80 137 80 72 0 129-31 146-77 14-36 9-70-15-100l-8-92Z" stroke="#46675e" stroke-width="10"/>
+      <path d="M409 402c10-11 24-11 33-1m76 0c9-10 23-11 33 0m-68 37c-7 15-20 16-28 8m28-8c7 14 18 16 28 7m-75 15-42 12m38-26-46 5m155 9 42 12m-39-26 46 5" stroke="#46675e" stroke-width="7"/>
+      <path d="m475 429 17-1-9 10Z" fill="#a45c48" stroke="#a45c48" stroke-width="3"/>
+      <path d="M615 495c50 26 106 5 127-32 16-29 2-57-24-65-22-7-44 5-48 20" stroke="#46675e" stroke-width="10"/>
+      <path d="M633 532c64-5 99-29 120-58m-339 75c46 12 91 10 132-1" stroke="#7c9a8a" opacity=".65" stroke-width="3"/>
+      <path d="M747 325c-34-18-26-54-2-62 24-8 57 15 40 37-11 14-30 11-32 31m-2 27h1" stroke="#b75e49" stroke-width="8"/>
+      <path d="m815 292 26-13m-31 46 31 4" stroke="#b75e49" stroke-width="4" opacity=".76"/>
+    </g>
+  </g>
+  <g transform="translate(114 502) rotate(-61)">
+    <use href="#pencil" transform="translate(0 9)" color="#213029" opacity=".38"/>
+    <use href="#pencil" color="#759da2"/>
+  </g>
+  <g transform="translate(146 583) rotate(-77) scale(.82)">
+    <use href="#pencil" color="#ca8e52"/>
+  </g>
+  <g transform="translate(1086 558) rotate(-160) scale(1.24)">
+    <use href="#pencil" transform="translate(4 -9)" color="#1b2721" opacity=".38"/>
+    <use href="#pencil" color="#c36b53"/>
+  </g>
+  <g transform="translate(978 258) rotate(23)">
+    <path d="M5 8h70v35H5Z" fill="#28392d" opacity=".52"/>
+    <rect width="69" height="35" rx="7" fill="#ddaa8e" stroke="#845b4e" stroke-width="2"/>
+    <path d="M34 0h15v35H34Z" fill="#e9d3a8"/>
+    <path d="M10 9h15m-8 17h10m28-16h7" stroke="#a77663" stroke-width="1.6" stroke-linecap="round"/>
+  </g>
+</svg>

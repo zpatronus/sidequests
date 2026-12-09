@@ -97,22 +97,21 @@ function updateEmpty() {
   $('empty-count').textContent = blanks < 0 ? '奖品数量超过盒子总数' : '空盒 ' + blanks + ' 个'
 }
 
-function updateRule() {
-  const limit = {hour:3600,minute:60}[$('unit').value]
-  $('count-field').hidden = !limit
-  $('count').disabled = mode !== 'create' || !limit
-  $('count').max = limit || 1
-  if (Number($('count').value) > limit) $('count').value = limit
+const intervalUnits = {
+  hour:{label:'小时',seconds:3600},
+  minute:{label:'分钟',seconds:60},
+  second:{label:'秒',seconds:1}
 }
 
-async function post(action, data) {
-  const response = await fetch('./api/' + action, {
-    method:'POST', headers:{'Content-Type':'application/json'},
-    body:JSON.stringify(data), signal:AbortSignal.timeout(10000)
-  })
-  const result = await response.json()
-  if (!response.ok) throw Object.assign(new Error(result.Message || '请求失败'),result)
-  return result
+function updateRule() {
+  const unit = intervalUnits[$('unit').value]
+  $('interval-field').hidden = !unit
+  $('interval').disabled = mode !== 'create' || !unit
+  if (!unit) return
+  $('interval-label').textContent = '间隔（' + unit.label + '）'
+  const limit = 7*24*3600/unit.seconds
+  $('interval').max = limit
+  if (Number($('interval').value) > limit) $('interval').value = limit
 }
 
 $('code').value = inviteCode(location.hash)
@@ -151,7 +150,7 @@ $('entry-form').onsubmit = async event => {
   const Unit = $('unit').value
   const data = mode === 'join' ? {Code,Name} : {
     Name, Title:$('title').value.trim(), Total:Number($('total').value),
-    Prizes:prizes(), Rule:{Unit,Count:$('count').disabled ? 1 : Number($('count').value)}
+    Prizes:prizes(), Rule:$('interval').disabled ? {Unit,Count:1} : {Unit,Every:Number($('interval').value)}
   }
   const button = $('entry-submit')
   button.disabled = true
@@ -272,7 +271,18 @@ function clickPoint(button,event) {
 }
 
 function waitMessage(milliseconds) {
-  return '点得太快，请等 ' + Math.ceil(milliseconds/1000) + ' 秒'
+  const seconds = Math.ceil(milliseconds/1000)
+  if (seconds < 60) return '点得太快，请等 ' + seconds + ' 秒'
+  const minutes = Math.ceil(seconds/60)
+  const hours = Math.floor(minutes/60)
+  const duration = hours ? hours + ' 小时' + (minutes%60 ? ' ' + minutes%60 + ' 分钟' : '') : minutes + ' 分钟'
+  return '请等待 ' + duration + ' 再开'
+}
+
+function openingInterval(rule) {
+  const unit = intervalUnits[rule.Unit]
+  if (unit && rule.Every) return rule.Every * unit.seconds * 1000
+  return rule.Unit === 'day' ? 86400000 : 1000
 }
 
 function showFeedback(point,message) {
@@ -311,7 +321,7 @@ async function claim(number,event) {
       nextRequestAt = performance.now() + 1000
       result = await post('open',input)
     }
-    blockedUntil = Date.now() + 1000
+    blockedUntil = Date.now() + openingInterval(room.Rule)
     await intro
     if (expired) return
     renderOpening(result)

@@ -58,7 +58,7 @@ func TestBlindBoxLifecycle(t *testing.T) {
 	}
 	s := start()
 	defer func() { s.db.Close() }()
-	create := call(t, s.entry(true), "192.0.2.1", nil, command{Title: "校园礼物", Name: "Alex小林12", Total: 4, Prizes: []prize{{"校庆明信片", 2}}, Rule: rule{"hour", 2}})
+	create := call(t, s.entry(true), "192.0.2.1", nil, command{Title: "校园礼物", Name: "Alex小林12", Total: 4, Prizes: []prize{{"校庆明信片", 2}}, Rule: rule{Unit: "hour", Count: 2}})
 	host := create.Result().Cookies()[0]
 	lobby := unpack[board](t, create, 200)
 	if lobby.Total != 4 || len(lobby.Boxes) != 0 || strings.Contains(create.Body.String(), "校庆明信片") {
@@ -121,7 +121,7 @@ func TestBlindBoxLifecycle(t *testing.T) {
 func TestConcurrentClaimsAndLiveSnapshot(t *testing.T) {
 	now := time.Now()
 	s := &server{rooms: map[string]*draw{}, listeners: map[string]map[chan event]struct{}{}, now: func() time.Time { return now }}
-	created := call(t, s.entry(true), "192.0.2.1", nil, command{Title: "礼物", Name: "Alpha", Total: 2, Rule: rule{"day", 1}})
+	created := call(t, s.entry(true), "192.0.2.1", nil, command{Title: "礼物", Name: "Alpha", Total: 2, Rule: rule{Unit: "day", Count: 1}})
 	lobby := unpack[board](t, created, 200)
 	guest := call(t, s.entry(false), "192.0.2.2", nil, command{Code: lobby.Code, Name: "Beta"})
 	cookies := []*http.Cookie{created.Result().Cookies()[0], guest.Result().Cookies()[0]}
@@ -185,7 +185,7 @@ func TestNameAndTrustedIP(t *testing.T) {
 func TestFreshCookiesShareCloudflareIPLimit(t *testing.T) {
 	now := time.Now()
 	s := &server{rooms: map[string]*draw{}, listeners: map[string]map[chan event]struct{}{}, trustCloudflare: true, now: func() time.Time { return now }}
-	created := call(t, s.entry(true), "10.50.0.3", nil, command{Title: "Test", Name: "Host", Total: 3, Rule: rule{"day", 1}})
+	created := call(t, s.entry(true), "10.50.0.3", nil, command{Title: "Test", Name: "Host", Total: 3, Rule: rule{Unit: "day", Count: 1}})
 	lobby := unpack[board](t, created, 200)
 	open := func(cookie *http.Cookie, ip string, box int) *httptest.ResponseRecorder {
 		return call(t, func(w http.ResponseWriter, r *http.Request) {
@@ -203,4 +203,34 @@ func TestFreshCookiesShareCloudflareIPLimit(t *testing.T) {
 	}
 	other := call(t, s.entry(false), "10.50.0.3", nil, command{Code: lobby.Code, Name: "Other"})
 	unpack[event](t, open(other.Result().Cookies()[0], "2001:db8::2", 2), 200)
+}
+
+func TestOneOpeningPerConfiguredInterval(t *testing.T) {
+	now := time.Now()
+	for _, tc := range []struct {
+		rule     rule
+		interval time.Duration
+	}{
+		{rule{Unit: "second", Every: 5}, 5 * time.Second},
+		{rule{Unit: "minute", Every: 10}, 10 * time.Minute},
+		{rule{Unit: "hour", Every: 2}, 2 * time.Hour},
+	} {
+		t.Run(tc.rule.Unit, func(t *testing.T) {
+			if !tc.rule.valid() {
+				t.Fatal(tc.rule)
+			}
+			d := draw{Rule: tc.rule, Boxes: []box{{Open: &opening{By: "A", IP: "ip", At: now}}}}
+			if wait, spent := d.cooldown("B", "ip", now.Add(tc.interval-time.Second)); wait != time.Second || spent {
+				t.Fatal(wait, spent)
+			}
+			if wait, spent := d.cooldown("A", "another-ip", now.Add(tc.interval)); wait != 0 || spent {
+				t.Fatal(wait, spent)
+			}
+		})
+	}
+	for _, invalid := range []rule{{Unit: "hour", Every: 169}, {Unit: "second", Every: 2, Count: 2}, {Unit: "day", Every: 2}} {
+		if invalid.valid() {
+			t.Fatal(invalid)
+		}
+	}
 }

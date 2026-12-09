@@ -48,29 +48,37 @@ type prize struct {
 
 type rule struct {
 	Unit  string
-	Count int
+	Count int `json:",omitempty"` // successful openings per unit on older draws
+	Every int `json:",omitempty"` // one successful opening per this many units
 }
 
 func (r rule) interval() time.Duration {
+	var unit time.Duration
 	switch r.Unit {
 	case "day":
-		return 24 * time.Hour
+		unit = 24 * time.Hour
 	case "hour":
-		return time.Hour
+		unit = time.Hour
 	case "minute":
-		return time.Minute
+		unit = time.Minute
 	case "second":
-		return time.Second
+		unit = time.Second
+	default:
+		return 0
 	}
-	return 0
+	return unit * time.Duration(max(1, r.Every))
 }
 
 func (r rule) valid() bool {
 	switch r.Unit {
-	case "once", "day", "second":
-		return r.Count == 1
-	case "hour", "minute":
-		return r.Count >= 1 && r.Count <= int(r.interval()/time.Second)
+	case "once", "day":
+		return r.Count == 1 && r.Every == 0
+	case "hour", "minute", "second":
+		unit := rule{Unit: r.Unit}.interval()
+		if r.Every != 0 {
+			return r.Count == 0 && r.Every >= 1 && r.Every <= int(lifetime/unit)
+		}
+		return r.Count >= 1 && r.Count <= int(unit/time.Second)
 	}
 	return false
 }
@@ -507,11 +515,12 @@ func (d *draw) cooldown(name, ip string, now time.Time) (time.Duration, bool) {
 		}
 	}
 	wait := max(time.Duration(0), last.Add(time.Second).Sub(now))
-	if len(times) < d.Rule.Count {
+	count := max(1, d.Rule.Count)
+	if len(times) < count {
 		return wait, false
 	}
 	slices.SortFunc(times, func(a, b time.Time) int { return a.Compare(b) })
-	return max(wait, times[len(times)-d.Rule.Count].Add(interval).Sub(now)), false
+	return max(wait, times[len(times)-count].Add(interval).Sub(now)), false
 }
 
 func (s *server) open(w http.ResponseWriter, r *http.Request) {

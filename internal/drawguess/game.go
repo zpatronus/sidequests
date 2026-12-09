@@ -19,7 +19,7 @@ import (
 	"github.com/zpatronus/sidequests/internal/roomdb"
 )
 
-//go:embed index.html words.txt illustration.webp
+//go:embed index.html words.txt illustration.svg
 var files embed.FS
 var bank = func() []string {
 	data, err := files.ReadFile("words.txt")
@@ -106,9 +106,9 @@ func Handler(ctx context.Context, db *roomdb.Store) http.Handler {
 		data, _ := files.ReadFile("index.html")
 		w.Write(data)
 	})
-	mux.HandleFunc("GET /illustration.webp", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /illustration.svg", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=86400")
-		http.ServeFileFS(w, r, files, "illustration.webp")
+		http.ServeFileFS(w, r, files, "illustration.svg")
 	})
 	mux.HandleFunc("POST /api", s.api)
 	return mux
