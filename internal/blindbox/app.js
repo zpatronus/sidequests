@@ -373,8 +373,10 @@ async function claim(number,event) {
       }
       spent = error.Code === 'spent'
       const retry = Math.max(0,error.RetryMS || 0)
-      if (retry > 0) blockedUntil = Date.now() + retry
-      showFeedback(point,retry > 0 ? waitMessage(retry) : error.message || '连接失败，请重试')
+      const sharedIP = error.Code === 'cooldown_ip'
+      if (retry > 0 && !sharedIP) blockedUntil = Date.now() + retry
+      const message = retry > 0 ? waitMessage(retry) : error.message || '连接失败，请重试'
+      showFeedback(point,sharedIP ? '同一 IP · ' + message : message)
     }
   } finally {
     if (ownUpdate && !expired) renderOpening(ownUpdate)

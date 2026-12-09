@@ -608,12 +608,18 @@ func (s *server) open(w http.ResponseWriter, r *http.Request) {
 	}
 	ip = digest(d.Secret, "ip:"+ip)
 	wait, spent := d.cooldown(name, ip, now)
-	if spent {
-		fail(w, 429, "spent", "你已经使用了本场的开盒机会", 0)
-		return
-	}
-	if wait > 0 {
-		fail(w, 429, "cooldown", "还没到下次开盒时间", wait)
+	if spent || wait > 0 {
+		browserWait, browserSpent := d.cooldown(name, "", now)
+		switch {
+		case spent && !browserSpent:
+			fail(w, 429, "spent_ip", "同一 IP 已使用本场的开盒机会", 0)
+		case spent:
+			fail(w, 429, "spent", "你已经使用了本场的开盒机会", 0)
+		case wait > browserWait:
+			fail(w, 429, "cooldown_ip", "同一 IP 还在冷却中", wait)
+		default:
+			fail(w, 429, "cooldown", "还没到下次开盒时间", wait)
+		}
 		return
 	}
 	b.Open = &opening{By: name, IP: ip, At: now, Request: c.Request}

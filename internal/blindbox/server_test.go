@@ -186,24 +186,32 @@ func TestNameAndTrustedIP(t *testing.T) {
 func TestFreshCookiesShareCloudflareIPLimit(t *testing.T) {
 	now := time.Now()
 	s := &server{rooms: map[string]*draw{}, listeners: map[string]map[chan event]struct{}{}, trustCloudflare: true, now: func() time.Time { return now }}
-	created := call(t, s.entry(true), "10.50.0.3", nil, command{Title: "Test", Name: "Host", Total: 3, Prizes: []prize{{"卡片", 3}}, Rule: rule{Unit: "day", Count: 1}})
+	setup := command{Title: "Test", Name: "Host", Total: 3, Prizes: []prize{{"卡片", 3}}, Rule: rule{Unit: "minute", Every: 10}}
+	created := call(t, s.entry(true), "10.50.0.3", nil, setup)
 	lobby := unpack[board](t, created, 200)
-	open := func(cookie *http.Cookie, ip string, box int) *httptest.ResponseRecorder {
+	open := func(code string, cookie *http.Cookie, ip string, box int) *httptest.ResponseRecorder {
 		return call(t, func(w http.ResponseWriter, r *http.Request) {
 			r.Header.Set("CF-Connecting-IP", ip)
 			s.open(w, r)
-		}, "10.50.0.3", cookie, command{Code: lobby.Code, Number: box, Request: fmt.Sprintf("%064x", box)})
+		}, "10.50.0.3", cookie, command{Code: code, Number: box, Request: fmt.Sprintf("%064x", box)})
 	}
-	unpack[event](t, open(created.Result().Cookies()[0], "2001:db8::1", 1), 200)
+	unpack[event](t, open(lobby.Code, created.Result().Cookies()[0], "2001:db8::1", 1), 200)
 	for i := range 12 {
 		joined := call(t, s.entry(false), "10.50.0.3", nil, command{Code: lobby.Code, Name: fmt.Sprintf("Guest%d", i)})
 		unpack[board](t, joined, 200)
 		cookie := joined.Result().Cookies()[0]
 		now = now.Add(time.Second)
-		unpack[apiError](t, open(cookie, "2001:db8::1", 2), 429)
+		rejected := unpack[apiError](t, open(lobby.Code, cookie, "2001:db8::1", 2), 429)
+		if rejected.Code != "cooldown_ip" || rejected.RetryMS != int64(599-i)*1000 {
+			t.Fatal(rejected)
+		}
 	}
 	other := call(t, s.entry(false), "10.50.0.3", nil, command{Code: lobby.Code, Name: "Other"})
-	unpack[event](t, open(other.Result().Cookies()[0], "2001:db8::2", 2), 200)
+	unpack[event](t, open(lobby.Code, other.Result().Cookies()[0], "2001:db8::2", 2), 200)
+	host := created.Result().Cookies()[0]
+	secondDraw := unpack[board](t, call(t, s.entry(true), "10.50.0.3", host, setup), 200)
+	unpack[event](t, open(secondDraw.Code, host, "2001:db8::1", 1), 200)
+
 }
 
 func TestOneOpeningPerConfiguredInterval(t *testing.T) {
