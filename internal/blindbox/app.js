@@ -8,7 +8,7 @@ const dialog = $('reveal')
 const notice = $('room-notice')
 let mode = 'join'
 let room, events, pending = false, expired = false, spent = false
-let blockedUntil = 0, openingNotice = '', revealLocked = false, revealTimer
+let nextRequestAt = 0, blockedUntil = 0, openingNotice = '', revealLocked = false, revealTimer
 const boxes = new Map()
 const opened = new Map()
 
@@ -97,7 +97,7 @@ function updateEmpty() {
 }
 
 function updateRule() {
-  const limit = {hour:3600,minute:60,second:1}[$('unit').value]
+  const limit = {hour:3600,minute:60}[$('unit').value]
   $('count-field').hidden = !limit
   $('count').disabled = mode !== 'create' || !limit
   $('count').max = limit || 1
@@ -124,13 +124,6 @@ $('code').addEventListener('paste',event => {
 $('join-tab').onclick = () => setMode('join')
 $('create-tab').onclick = () => setMode('create')
 $('add-prize').onclick = () => { addPrize(); prizeList.lastElementChild?.firstElementChild.focus() }
-$('cmu-example').onclick = () => {
-  if (prizeList.children.length && !confirm('用 CMU 示例替换当前奖品？')) return
-  prizeList.replaceChildren()
-  $('total').value = '1000'
-  addPrize('CMU 校园风景纪念品',1)
-  addPrize('CMU 拼贴风纪念品',1)
-}
 $('total').oninput = updateEmpty
 $('unit').onchange = updateRule
 updateName()
@@ -184,10 +177,10 @@ function layout(total) {
     opener.className = 'opener'
     button.append(icon,id,opener)
     button.setAttribute('aria-label',number + ' 号盒子，未开启')
-    button.onclick = () => {
+    button.onclick = event => {
       const box = opened.get(number)
       if (box?.Prize) reveal(box,false)
-      else if (!box) claim(number)
+      else if (!box) claim(number,event)
     }
     fragment.append(button)
     boxes.set(number,{button,icon,opener})
@@ -221,9 +214,8 @@ function syncBoard(next) {
   $('room-code').textContent = '邀请码 ' + room.Code
   $('room-title').textContent = room.Title
   $('identity').textContent = '你 · ' + room.You
-  $('deadline').dateTime = room.Ends
-  $('deadline').textContent = '删除时间 ' + new Date(room.Ends).toLocaleString('zh-CN')
   for (const box of next.Boxes) mark(box,false)
+  room.Opened = Math.max(room.Opened,opened.size)
   remaining()
   if (Date.now() >= Date.parse(room.Ends)) expire()
 }
@@ -250,6 +242,7 @@ function mark(box, animate) {
   if (!cell || opened.has(box.Number)) return
   opened.set(box.Number,box)
   const kind = box.Prize ? 'gift' : 'empty'
+  cell.button.classList.remove('claiming')
   cell.button.classList.add('is-' + kind)
   if (animate) cell.button.classList.add('pop')
   cell.icon.className = 'icon ' + kind
@@ -268,10 +261,13 @@ function claimID() {
   return Array.from(crypto.getRandomValues(new Uint8Array(32)), n => n.toString(16).padStart(2,'0')).join('')
 }
 
-async function claim(number) {
-  if (pending || expired || spent || Date.now()<blockedUntil) return
+async function claim(number,event) {
+  if (pending || expired || spent || Date.now()<blockedUntil || performance.now()<nextRequestAt) return
+  nextRequestAt = performance.now() + 1000
   pending = true
   const button = boxes.get(number).button
+  const rect = button.getBoundingClientRect()
+  const point = event.detail ? {x:event.clientX,y:event.clientY} : {x:rect.left+rect.width/2,y:rect.top+rect.height/2}
   button.classList.add('claiming')
   const input = {Code:room.Code,Number:number,Request:claimID()}
   notice.textContent = ''
@@ -281,6 +277,10 @@ async function claim(number) {
     catch (error) {
       if (error.Code) throw error
       // Reuse the same request ID after a lost response.
+      const delay = nextRequestAt - performance.now()
+      if (delay > 0) await new Promise(resolve => setTimeout(resolve,delay))
+      if (expired) return
+      nextRequestAt = performance.now() + 1000
       result = await post('open',input)
     }
     if (expired) return
@@ -291,7 +291,11 @@ async function claim(number) {
       spent = true
       notice.textContent = '你已使用本场开盒机会'
     }
-    if (result.Box.Prize) reveal(result.Box,true)
+    const animation = openingBubble(point,Boolean(result.Box.Prize))
+    if (result.Box.Prize) {
+      await animation
+      if (!expired) reveal(result.Box,true)
+    }
   } catch (error) {
     if (error.Code === 'expired') expire()
     else if (!expired) {
@@ -311,9 +315,30 @@ setInterval(() => {
   if (Date.now() >= Date.parse(room.Ends)) { expire(); return }
   if (!blockedUntil || spent) return
   const seconds = Math.ceil((blockedUntil-Date.now())/1000)
-  if (seconds > 0) notice.textContent = openingNotice + ' · ' + seconds + ' 秒'
+  if (seconds > 0) {
+    const message = openingNotice + ' · ' + seconds + ' 秒'
+    if (notice.textContent !== message) notice.textContent = message
+  }
   else { blockedUntil = 0; notice.textContent = '' }
 },250)
+
+function openingBubble(point, prize) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve()
+  const bubble = document.createElement('span')
+  bubble.className = 'opening-bubble' + (prize ? ' prize-bubble' : '')
+  bubble.textContent = prize ? '✦ 抢到奖品' : '空盒'
+  bubble.setAttribute('aria-hidden','true')
+  bubble.style.left = Math.max(58,Math.min(innerWidth-58,point.x)) + 'px'
+  bubble.style.top = Math.max(74,point.y-9) + 'px'
+  document.body.append(bubble)
+  const animation = bubble.animate([
+    {transform:'translate(-50%, -35%) scale(.8)',opacity:0},
+    {transform:'translate(-50%, -70%) scale(1)',opacity:1,offset:.24},
+    {transform:'translate(-50%, -130%) scale(1)',opacity:1,offset:.65},
+    {transform:'translate(-50%, -200%) scale(.97)',opacity:0}
+  ],{duration:740,easing:'cubic-bezier(.2,.6,.24,1)'})
+  return animation.finished.catch(() => {}).finally(() => bubble.remove())
+}
 
 function reveal(box, won) {
   clearTimeout(revealTimer)

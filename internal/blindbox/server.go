@@ -27,7 +27,7 @@ import (
 	"github.com/zpatronus/sidequests/internal/roomdb"
 )
 
-//go:embed index.html app.js style.css
+//go:embed index.html app.js style.css illustration.svg
 var assets embed.FS
 
 const (
@@ -67,9 +67,9 @@ func (r rule) interval() time.Duration {
 
 func (r rule) valid() bool {
 	switch r.Unit {
-	case "once", "day":
+	case "once", "day", "second":
 		return r.Count == 1
-	case "hour", "minute", "second":
+	case "hour", "minute":
 		return r.Count >= 1 && r.Count <= int(r.interval()/time.Second)
 	}
 	return false
@@ -158,6 +158,10 @@ func Handler(ctx context.Context, db *roomdb.Store, trustCloudflare bool) http.H
 			w.Write(data)
 		})
 	}
+	mux.HandleFunc("GET /illustration.svg", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		http.ServeFileFS(w, r, assets, "illustration.svg")
+	})
 	mux.HandleFunc("POST /api/create", s.entry(true))
 	mux.HandleFunc("POST /api/join", s.entry(false))
 	mux.HandleFunc("POST /api/open", s.open)

@@ -181,3 +181,26 @@ func TestNameAndTrustedIP(t *testing.T) {
 		t.Fatal("accepted ambiguous client IP")
 	}
 }
+
+func TestFreshCookiesShareCloudflareIPLimit(t *testing.T) {
+	now := time.Now()
+	s := &server{rooms: map[string]*draw{}, listeners: map[string]map[chan event]struct{}{}, trustCloudflare: true, now: func() time.Time { return now }}
+	created := call(t, s.entry(true), "10.50.0.3", nil, command{Title: "Test", Name: "Host", Total: 3, Rule: rule{"day", 1}})
+	lobby := unpack[board](t, created, 200)
+	open := func(cookie *http.Cookie, ip string, box int) *httptest.ResponseRecorder {
+		return call(t, func(w http.ResponseWriter, r *http.Request) {
+			r.Header.Set("CF-Connecting-IP", ip)
+			s.open(w, r)
+		}, "10.50.0.3", cookie, command{Code: lobby.Code, Number: box, Request: fmt.Sprintf("%064x", box)})
+	}
+	unpack[event](t, open(created.Result().Cookies()[0], "2001:db8::1", 1), 200)
+	for i := range 12 {
+		joined := call(t, s.entry(false), "10.50.0.3", nil, command{Code: lobby.Code, Name: fmt.Sprintf("Guest%d", i)})
+		unpack[board](t, joined, 200)
+		cookie := joined.Result().Cookies()[0]
+		now = now.Add(time.Second)
+		unpack[apiError](t, open(cookie, "2001:db8::1", 2), 429)
+	}
+	other := call(t, s.entry(false), "10.50.0.3", nil, command{Code: lobby.Code, Name: "Other"})
+	unpack[event](t, open(other.Result().Cookies()[0], "2001:db8::2", 2), 200)
+}

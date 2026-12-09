@@ -189,10 +189,5 @@ button img,.stone img,.playing-card img,.player img{-webkit-user-drag:none}
 .draw-card-art img { display:block; width:100%; height:100%; object-fit:cover; object-position:center; }
 @media (max-width: 760px) { .card-art { height: 220px; } }
 
-.blind-box-art { height:240px; position:relative; overflow:hidden; background:radial-gradient(ellipse,#536047,transparent 72%); }
-.blind-box-art i { position:absolute; bottom:23%; width:21%; height:39%; background:linear-gradient(110deg,#ba895b 67%,#8b6244 68%); border:1px solid #b79269; box-shadow:0 12px 20px #0005; }
-.blind-box-art i::before { content:""; position:absolute; inset:0 0 75%; background:#e0b481; border-bottom:1px solid #896144; }
-.blind-box-art i::after { content:""; position:absolute; inset:0 48% 0 32%; background:#ae5949; }
-.blind-box-art i:nth-child(1) { left:22%; transform:rotate(-14deg); }
-.blind-box-art i:nth-child(2) { left:39%; bottom:34%; z-index:1; transform:rotate(5deg); }
-.blind-box-art i:nth-child(3) { left:58%; transform:rotate(13deg); }
+.blind-box-art { height:240px; overflow:hidden; background:#364131; }
+.blind-box-art img { display:block; width:100%; height:100%; object-fit:cover; object-position:center; }

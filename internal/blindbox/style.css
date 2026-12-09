@@ -20,13 +20,8 @@ h1,h2 { font-weight:520 }
 .hero { min-height:205px; display:grid; grid-template-columns:1fr 1fr; align-items:center }
 .hero h1 { font-size:clamp(2.5rem,8vw,5.6rem); letter-spacing:-.075em; line-height:1.05 }
 .hero em { color:var(--accent); font-style:normal }
-.hero-art { position:relative; height:196px; min-width:0; overflow:hidden; background:radial-gradient(ellipse,#485138 0%,transparent 69%) }
-.hero-art i { display:block; position:absolute; width:29%; height:42%; bottom:20%; border:1px solid #dab78a; background:linear-gradient(110deg,#b78457 66%,#755236 67%); box-shadow:0 12px 17px #0005 }
-.hero-art i::before { content:""; position:absolute; top:0; left:0; right:0; height:23%; border-bottom:1px solid #69543b; background:#e1b17c }
-.hero-art i::after { content:""; position:absolute; inset:0 47% 0 32%; background:#b55748; box-shadow:2px 0 #0002 }
-.hero-art i:nth-child(1) { left:15%; transform:rotate(-15deg) }
-.hero-art i:nth-child(2) { left:35%; z-index:2; bottom:31%; transform:rotate(6deg) }
-.hero-art i:nth-child(3) { left:59%; transform:rotate(14deg); bottom:15% }
+.hero-art { height:196px; min-width:0; overflow:hidden; background:#485138 }
+.hero-art img { display:block; width:100%; height:100%; object-fit:cover; object-position:center }
 .entry-actions,.room-actions,.board-legend { display:flex; flex-wrap:wrap; align-items:center; gap:10px }
 .entry-actions { border-bottom:1px solid var(--line); padding:0 0 15px; margin-bottom:20px }
 form { display:grid; gap:20px }
@@ -48,7 +43,8 @@ fieldset p { margin-top:9px }
 .prize-row { display:grid; grid-template-columns:minmax(0,1fr) 5.2rem auto; gap:7px; margin-bottom:7px }
 .prize-row button { padding-inline:9px }
 #entry-notice,#room-notice { margin-top:10px; color:#ffbb94 }
-#entry-notice:empty,#room-notice:empty { display:none }
+#entry-notice:empty { display:none }
+#room-notice { min-height:2.6em; margin-top:0 }
 .room-heading,.board-bar { display:flex; justify-content:space-between; align-items:center; gap:14px }
 .room-heading { margin-bottom:20px }
 .room-heading h1 { font-size:clamp(1.5rem,4vw,2.6rem); overflow-wrap:anywhere }
@@ -59,15 +55,15 @@ fieldset p { margin-top:9px }
 .board-legend { gap:8px 18px; padding-bottom:12px; color:var(--muted); font-size:.82rem }
 .board-legend span { display:inline-flex; gap:6px; align-items:center }
 .board-legend .icon { width:15px; height:12px }
-#deadline { margin-left:auto }
-#board { margin-top:8px; display:grid; grid-template-columns:repeat(auto-fill,minmax(76px,1fr)); gap:7px }
-.box { min-height:79px; min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; padding:6px 2px 4px; background:#2b3126; border-color:#555e44; contain:layout style }
+#board { margin-top:8px; display:grid; grid-template-columns:repeat(auto-fill,minmax(76px,1fr)); gap:0 }
+.box { min-height:79px; min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; padding:6px 2px 4px; border-radius:0; background:#2b3126; border-color:#555e44; contain:layout style }
+.box:focus-visible { outline-offset:-2px }
 .box:hover:not(:disabled) { background:#37402e }
 .box .identifier { font:12px/1.15 ui-monospace,monospace; color:#d0cdb9 }
-.box .opener { max-width:100%; overflow-wrap:anywhere; font-size:.72rem; color:var(--ink); line-height:1.18 }
+.box .opener { width:100%; height:2.36em; overflow-wrap:anywhere; font-size:.72rem; color:var(--ink); line-height:1.18 }
 .box.is-empty { cursor:default; background:#232822; border-color:#3d493a }
 .box.is-gift { background:#393525; border-color:#968055; box-shadow:inset 0 0 13px #9c76393b }
-.box.pop { animation:flip-in .28s ease-out }
+.box.pop { animation:flip-in .42s ease-out }
 .icon { position:relative; display:inline-block; flex:none; width:28px; height:21px; border-radius:2px; background:#b98a5f; box-shadow:inset -6px -2px #0002 }
 .icon::before { content:""; position:absolute; inset:0 0 auto; height:33%; background:#dcaf7e; border-bottom:1px solid #815f46; border-radius:2px 2px 0 0 }
 .icon::after { content:""; position:absolute; inset:1px 45% 0 31%; background:#a96148 }
@@ -96,11 +92,26 @@ dialog h2 { color:var(--accent); font-size:1.4rem }
   .room-heading { align-items:flex-start; gap:9px }
   .room-actions { gap:4px }
   .room-actions button,.room-actions a { font-size:.83rem; padding-inline:7px }
-  #board { gap:5px; grid-template-columns:repeat(auto-fill,minmax(52px,1fr)) }
+  #board { grid-template-columns:repeat(auto-fill,minmax(52px,1fr)) }
   .box { min-height:68px }
   .box .opener { font-size:.65rem }
   .box .icon { width:22px }
-  #deadline { margin-left:0; flex-basis:100% }
 }
 @media(prefers-reduced-motion:reduce) { .box.pop { animation:none } }
 .box.claiming { outline:1px solid var(--accent); outline-offset:-1px }
+
+
+.opening-bubble {
+  position:fixed;
+  z-index:20;
+  pointer-events:none;
+  white-space:nowrap;
+  padding:5px 12px;
+  border:1px solid #7c886a;
+  border-radius:99px;
+  background:#2c3628;
+  color:var(--ink);
+  box-shadow:0 5px 18px #0005;
+  font-size:.85rem;
+}
+.prize-bubble { border-color:#e3c077; background:#493a21; color:#ffe1a4 }

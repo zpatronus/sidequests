@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" fill="none">
+  <defs>
+    <radialGradient id="table" cx=".55" cy=".53" r=".72">
+      <stop stop-color="#505c3e"/>
+      <stop offset="1" stop-color="#232c24"/>
+    </radialGradient>
+    <radialGradient id="light">
+      <stop stop-color="#ffdc85" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#ffdc85" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="inside" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#f9ce70"/>
+      <stop offset="1" stop-color="#ffe9ad"/>
+    </linearGradient>
+    <pattern id="grain" width="76" height="53" patternUnits="userSpaceOnUse">
+      <path d="M3 12h24m16 9h18M19 40h32m11 8h9" stroke="#e8deb3" stroke-opacity=".1" stroke-width="1.3" stroke-linecap="round"/>
+    </pattern>
+    <g id="parcel" stroke-linejoin="round">
+      <path d="M-102 104 2 149l121-44L11 61Z" fill="#111b15" opacity=".34"/>
+      <path d="M-99 0 0 43l100-43v91L0 133l-99-42Z" fill="#c59761" stroke="#3c3226" stroke-width="2"/>
+      <path d="M0 43 100 0v91L0 133Z" fill="#987048"/>
+      <path d="M-99 0 0-43 100 0 0 43Z" fill="#e4bc83" stroke="#3c3226" stroke-width="2"/>
+      <path d="M-61-17 40 26l19-8-101-43Z" fill="currentColor"/>
+      <path d="M-18-35 83 8l17-8L0-43Z" fill="#f9dc9f" opacity=".55"/>
+      <path d="M40 26v90l19-8V18Z" fill="currentColor" opacity=".84"/>
+      <path d="M-4 0c-35-1-60-20-51-33 13-15 48 2 56 27m2 5c28-5 54-22 44-35-11-13-42 6-47 30" stroke="currentColor" stroke-width="7" stroke-linecap="round"/>
+      <path d="m2 2-25 18m26-19 27 8" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
+      <path d="m-88 65 26 12m-26-5 14 6m156-16-13 6" stroke="#674e37" opacity=".55" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <path id="spark" d="M0-13 3-3l10 3L3 3 0 13-3 3l-10-3 10-3Z"/>
+  </defs>
+  <path fill="url(#table)" d="M0 0h1200v800H0z"/>
+  <path fill="url(#grain)" d="M0 0h1200v800H0z"/>
+  <g stroke="#aab68a" stroke-opacity=".14" stroke-width="2">
+    <path d="m-160 577 960-415m-787 587 978-422M466 876l774-335"/>
+    <path d="m16 192 978 421M371 100l912 394M-163 377l902 392"/>
+  </g>
+  <g opacity=".68">
+    <use href="#parcel" transform="translate(83 226) scale(.82)" color="#b75e4b"/>
+    <use href="#parcel" transform="translate(321 183) scale(.76)" color="#bd9147"/>
+    <use href="#parcel" transform="translate(785 152) scale(.70)" color="#ae5748"/>
+    <use href="#parcel" transform="translate(1094 253) scale(.85)" color="#be9146"/>
+  </g>
+  <use href="#parcel" transform="translate(278 354) scale(.94)" color="#b66a54"/>
+  <use href="#parcel" transform="translate(925 387) scale(.99)" color="#b16950"/>
+  <use href="#parcel" transform="translate(87 476) scale(1.07)" color="#be9146"/>
+  <use href="#parcel" transform="translate(1100 541) scale(1.09)" color="#b78d50"/>
+  <ellipse cx="608" cy="378" rx="294" ry="255" fill="url(#light)"/>
+  <g stroke="#422f22" stroke-width="3" stroke-linejoin="round">
+    <path d="m437 542 151 67 179-76-140-59Z" fill="#18231a" opacity=".42" stroke="none"/>
+    <path d="m465 421 129 53 130-53v110l-130 57-129-57Z" fill="#cca06e"/>
+    <path d="m594 474 130-53v110l-130 57Z" fill="#a77b50"/>
+    <path d="m465 421 128-55 131 55-130 53Z" fill="#e5b878"/>
+    <path d="m483 422 110-45 112 45-111 45Z" fill="url(#inside)" stroke="#ad7948" stroke-width="2"/>
+    <path d="m465 421-38-44 127-56 39 45Z" fill="#d6ab72"/>
+    <path d="m593 366 35-45 130 54-34 46Z" fill="#b58b56"/>
+    <path d="m594 474 130-53 31 45-130 57Z" fill="#cfa16b"/>
+    <path d="m465 421 129 53-31 51-129-55Z" fill="#e2b680"/>
+    <path d="m473 535 87 36m57 0 93-40" stroke="#795334" stroke-width="2"/>
+  </g>
+  <g fill="#ffe4a6">
+    <use href="#spark" transform="translate(590 313) scale(2.9)"/>
+    <use href="#spark" transform="translate(547 372) scale(.9)"/>
+    <use href="#spark" transform="translate(657 367) scale(1.25)"/>
+    <use href="#spark" transform="translate(682 283) scale(.76)"/>
+    <use href="#spark" transform="translate(513 280) scale(.65)"/>
+    <use href="#spark" transform="translate(619 235) scale(.52)"/>
+    <use href="#spark" transform="translate(621 398) scale(.6)"/>
+  </g>
+  <g stroke="#ffdb8e" stroke-opacity=".65" stroke-width="3" stroke-linecap="round">
+    <path d="m566 346-11-23m69 25 13-22m-33-56 4-19m-71 74-14-12m148 19 19-12"/>
+  </g>
+  <use href="#parcel" transform="translate(334 581) scale(1.03)" color="#b16b51"/>
+  <use href="#parcel" transform="translate(844 602) scale(1.04)" color="#bd9554"/>
+</svg>

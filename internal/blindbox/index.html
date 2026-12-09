@@ -15,7 +15,7 @@
 <section id="entry">
   <div class="hero">
     <h1>抢<em>盲盒。</em></h1>
-    <div class="hero-art" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="hero-art" aria-hidden="true"><img src="illustration.svg" alt="" width="1200" height="800"></div>
   </div>
   <div class="entry-actions">
     <button id="join-tab" class="primary">加入盲盒</button>
@@ -35,13 +35,12 @@
         <legend>奖品</legend>
         <div id="prizes"></div>
         <button id="add-prize" type="button">＋ 添加奖品</button>
-        <button id="cmu-example" type="button">填入 CMU 示例</button>
         <p id="empty-count" class="hint"></p>
       </fieldset>
       <fieldset>
         <legend>每人开启频率</legend>
         <div class="fields">
-          <label>时间范围<select id="unit"><option value="once">整场仅一次</option><option value="day">每 24 小时一次</option><option value="hour">每小时</option><option value="minute">每分钟</option><option value="second">每秒</option></select></label>
+          <label>时间范围<select id="unit"><option value="once">整场仅一次</option><option value="day">每 24 小时一次</option><option value="hour">每小时</option><option value="minute">每分钟</option><option value="second">每秒一次</option></select></label>
           <label id="count-field" hidden>次数<input id="count" type="number" min="1" max="3600" value="1"></label>
         </div>
         <p class="hint">每次点击只开一盒，两次成功开盒至少间隔一秒。盲盒创建七天后删除。</p>
@@ -63,7 +62,6 @@
     <span><i class="icon sealed" aria-hidden="true"></i>未开启</span>
     <span><i class="icon empty" aria-hidden="true"></i>空盒</span>
     <span><i class="icon gift" aria-hidden="true"></i>有奖品</span>
-    <time id="deadline"></time>
   </div>
   <p id="room-notice" role="status"></p>
   <div id="board" aria-label="盲盒看板"></div>
