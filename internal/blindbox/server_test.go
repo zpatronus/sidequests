@@ -59,7 +59,7 @@ func TestBlindBoxLifecycle(t *testing.T) {
 	}
 	s := start()
 	defer func() { s.db.Close() }()
-	create := call(t, s.entry(true), "192.0.2.1", nil, command{Title: "校园礼物", Name: "Alex小林12", Total: 4, Prizes: []prize{{"校庆明信片", 2}}, Rule: rule{Unit: "hour", Count: 2}})
+	create := call(t, s.entry(true), "192.0.2.1", nil, command{Title: "校园礼物", Name: "Alex小林12", Total: 4, Prizes: []prize{{"校庆明信片", 4}}, Rule: rule{Unit: "hour", Count: 2}})
 	host := create.Result().Cookies()[0]
 	lobby := unpack[board](t, create, 200)
 	if lobby.Total != 4 || len(lobby.Boxes) != 0 || strings.Contains(create.Body.String(), "校庆明信片") {
@@ -109,7 +109,7 @@ func TestBlindBoxLifecycle(t *testing.T) {
 			prizes++
 		}
 	}
-	if finished.Opened != 4 || prizes != 2 || !finished.Ends.Equal(lobby.Ends) {
+	if finished.Opened != 4 || prizes != 4 || !finished.Ends.Equal(lobby.Ends) {
 		t.Fatal(finished)
 	}
 	now = lobby.Ends
@@ -122,7 +122,7 @@ func TestBlindBoxLifecycle(t *testing.T) {
 func TestConcurrentClaimsAndLiveSnapshot(t *testing.T) {
 	now := time.Now()
 	s := &server{rooms: map[string]*draw{}, listeners: map[string]map[chan event]struct{}{}, now: func() time.Time { return now }}
-	created := call(t, s.entry(true), "192.0.2.1", nil, command{Title: "礼物", Name: "Alpha", Total: 2, Rule: rule{Unit: "day", Count: 1}})
+	created := call(t, s.entry(true), "192.0.2.1", nil, command{Title: "礼物", Name: "Alpha", Total: 2, Prizes: []prize{{"卡片", 2}}, Rule: rule{Unit: "day", Count: 1}})
 	lobby := unpack[board](t, created, 200)
 	guest := call(t, s.entry(false), "192.0.2.2", nil, command{Code: lobby.Code, Name: "Beta"})
 	cookies := []*http.Cookie{created.Result().Cookies()[0], guest.Result().Cookies()[0]}
@@ -186,7 +186,7 @@ func TestNameAndTrustedIP(t *testing.T) {
 func TestFreshCookiesShareCloudflareIPLimit(t *testing.T) {
 	now := time.Now()
 	s := &server{rooms: map[string]*draw{}, listeners: map[string]map[chan event]struct{}{}, trustCloudflare: true, now: func() time.Time { return now }}
-	created := call(t, s.entry(true), "10.50.0.3", nil, command{Title: "Test", Name: "Host", Total: 3, Rule: rule{Unit: "day", Count: 1}})
+	created := call(t, s.entry(true), "10.50.0.3", nil, command{Title: "Test", Name: "Host", Total: 3, Prizes: []prize{{"卡片", 3}}, Rule: rule{Unit: "day", Count: 1}})
 	lobby := unpack[board](t, created, 200)
 	open := func(cookie *http.Cookie, ip string, box int) *httptest.ResponseRecorder {
 		return call(t, func(w http.ResponseWriter, r *http.Request) {
@@ -264,5 +264,42 @@ func TestDrawBoxCountLimit(t *testing.T) {
 	created := unpack[board](t, call(t, s.entry(true), "192.0.2.1", nil, c), 200)
 	if created.Total != 1000 {
 		t.Fatal(created.Total)
+	}
+}
+
+func TestDrawClosesWhenLastPrizeIsClaimed(t *testing.T) {
+	now := time.Now()
+	s := &server{rooms: map[string]*draw{}, listeners: map[string]map[chan event]struct{}{}, now: func() time.Time { return now }}
+	created := call(t, s.entry(true), "192.0.2.1", nil, command{Title: "Test", Name: "Host", Total: 3, Prizes: []prize{{"Card", 1}}, Rule: rule{Unit: "second", Every: 1}})
+	lobby := unpack[board](t, created, 200)
+	if lobby.Closed {
+		t.Fatal(lobby)
+	}
+	cookie := created.Result().Cookies()[0]
+	var gift, blank int
+	for i, b := range s.rooms[lobby.Code].Boxes {
+		if b.Prize != "" {
+			gift = i + 1
+		} else {
+			blank = i + 1
+		}
+	}
+	claim := command{Code: lobby.Code, Number: gift, Request: fmt.Sprintf("%064x", 1)}
+	result := unpack[event](t, call(t, s.open, "192.0.2.1", cookie, claim), 200)
+	if !result.Closed || result.Box.Prize != "Card" {
+		t.Fatal(result)
+	}
+	if replay := unpack[event](t, call(t, s.open, "192.0.2.1", cookie, claim), 200); replay != result {
+		t.Fatal(replay)
+	}
+	now = now.Add(time.Second)
+	claim.Number = blank
+	claim.Request = fmt.Sprintf("%064x", 2)
+	if err := unpack[apiError](t, call(t, s.open, "192.0.2.1", cookie, claim), 409); err.Code != "closed" {
+		t.Fatal(err)
+	}
+	board := unpack[board](t, call(t, s.entry(false), "192.0.2.1", cookie, command{Code: lobby.Code}), 200)
+	if !board.Closed || board.Opened != 1 || !board.Ends.Equal(lobby.Ends) {
+		t.Fatal(board)
 	}
 }

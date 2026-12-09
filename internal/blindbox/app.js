@@ -235,6 +235,7 @@ function mount(next) {
 }
 
 function syncBoard(next) {
+  next.Closed ||= room?.Closed
   room = next
   $('room-code').textContent = '邀请码 ' + room.Code
   $('room-title').textContent = room.Title
@@ -247,7 +248,12 @@ function syncBoard(next) {
 
 function remaining() {
   const count = room.Total - room.Opened
-  $('remaining').textContent = count ? '剩余 ' + count + ' / ' + room.Total : '全部盒子已开启'
+  $('remaining').textContent = room.Closed ? '奖品已全部开出' : '剩余 ' + count + ' / ' + room.Total
+  if (room.Closed) {
+    for (const [number,cell] of boxes) {
+      if (!opened.has(number)) cell.button.disabled = true
+    }
+  }
 }
 
 function expire() {
@@ -279,6 +285,7 @@ function mark(box, animate) {
 function renderOpening(update) {
   mark(update.Box,true)
   room.Opened = Math.max(room.Opened,update.Opened)
+  room.Closed ||= update.Closed
   remaining()
 }
 
@@ -313,7 +320,7 @@ function showFeedback(point,message) {
 }
 
 async function claim(number,event) {
-  if (expired) return
+  if (expired || room.Closed) return
   const button = boxes.get(number).button
   const point = clickPoint(button,event)
   if (spent) { showFeedback(point,'你已使用本场开盒机会'); return }
@@ -360,6 +367,10 @@ async function claim(number,event) {
     await intro
     if (error.Code === 'expired') expire()
     else if (!expired) {
+      if (error.Code === 'closed') {
+        room.Closed = true
+        remaining()
+      }
       spent = error.Code === 'spent'
       const retry = Math.max(0,error.RetryMS || 0)
       if (retry > 0) blockedUntil = Date.now() + retry

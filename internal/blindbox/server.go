@@ -117,12 +117,14 @@ type board struct {
 	Ends                    time.Time
 	Rule                    rule
 	Total, Opened           int
+	Closed                  bool
 	Boxes                   []publicBox
 }
 
 type event struct {
 	Box     publicBox
 	Opened  int
+	Closed  bool
 	Expired bool
 }
 
@@ -504,6 +506,15 @@ func (s *server) count(now time.Time) (int, error) {
 	return count, nil
 }
 
+func (d *draw) prizesExhausted() bool {
+	for _, box := range d.Boxes {
+		if box.Prize != "" && box.Open == nil {
+			return false
+		}
+	}
+	return true
+}
+
 func (d *draw) board(code, name string) board {
 	items := make([]publicBox, 0, d.Opened)
 	for i, b := range d.Boxes {
@@ -511,7 +522,7 @@ func (d *draw) board(code, name string) board {
 			items = append(items, publicBox{Number: i + 1, By: b.Open.By, Prize: b.Prize})
 		}
 	}
-	return board{Code: code, Title: d.Title, Owner: d.Owner, You: name, Ends: d.Ends, Rule: d.Rule, Total: len(d.Boxes), Opened: d.Opened, Boxes: items}
+	return board{Code: code, Title: d.Title, Owner: d.Owner, You: name, Ends: d.Ends, Rule: d.Rule, Total: len(d.Boxes), Opened: d.Opened, Closed: d.prizesExhausted(), Boxes: items}
 }
 
 func (d *draw) cooldown(name, ip string, now time.Time) (time.Duration, bool) {
@@ -579,11 +590,15 @@ func (s *server) open(w http.ResponseWriter, r *http.Request) {
 	}
 	b := &d.Boxes[c.Number-1]
 	if b.Open != nil && b.Open.By == name && b.Open.Request == c.Request {
-		jsonResponse(w, 200, event{Box: publicBox{Number: c.Number, By: name, Prize: b.Prize}, Opened: d.Opened})
+		jsonResponse(w, 200, event{Box: publicBox{Number: c.Number, By: name, Prize: b.Prize}, Opened: d.Opened, Closed: d.prizesExhausted()})
 		return
 	}
 	if b.Open != nil {
 		fail(w, 409, "taken", "这个盒子被抢先打开了", 0)
+		return
+	}
+	if d.prizesExhausted() {
+		fail(w, 409, "closed", "奖品已全部开出", 0)
 		return
 	}
 	ip := s.clientIP(r)
@@ -607,7 +622,7 @@ func (s *server) open(w http.ResponseWriter, r *http.Request) {
 		storageError(w, err)
 		return
 	}
-	update := event{Box: publicBox{Number: c.Number, By: name, Prize: b.Prize}, Opened: d.Opened}
+	update := event{Box: publicBox{Number: c.Number, By: name, Prize: b.Prize}, Opened: d.Opened, Closed: d.prizesExhausted()}
 	s.broadcast(c.Code, update)
 	jsonResponse(w, 200, update)
 }
