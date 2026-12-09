@@ -59,7 +59,7 @@ func TestBlindBoxLifecycle(t *testing.T) {
 	}
 	s := start()
 	defer func() { s.db.Close() }()
-	create := call(t, s.entry(true), "192.0.2.1", nil, command{Title: "校园礼物", Name: "Alex小林12", Total: 4, Prizes: []prize{{"校庆明信片", 4}}, Rule: rule{Unit: "hour", Count: 2}})
+	create := call(t, s.entry(true), "192.0.2.1", nil, command{Title: "校园礼物", Name: "Alex小林12", Total: 4, Prizes: []prize{{"校庆明信片", 4}}, Rule: rule{Unit: "hour", Count: 2, Capacity: 2}})
 	host := create.Result().Cookies()[0]
 	lobby := unpack[board](t, create, 200)
 	if lobby.Total != 4 || len(lobby.Boxes) != 0 || strings.Contains(create.Body.String(), "校庆明信片") {
@@ -73,23 +73,24 @@ func TestBlindBoxLifecycle(t *testing.T) {
 	}
 	updates := make(chan event, 4)
 	s.listeners[lobby.Code] = map[chan event]struct{}{updates: {}}
-	first := unpack[event](t, open("192.0.2.1", host, 1, 1), 200)
+	first := unpack[claimResult](t, open("192.0.2.1", host, 1, 1), 200)
 	select {
 	case e := <-updates:
-		if e != first {
+		if e != first.event {
 			t.Fatal(e)
 		}
 	default:
 		t.Fatal("opening was not broadcast")
 	}
-	if retry := unpack[event](t, open("192.0.2.1", host, 1, 1), 200); retry != first {
+	if retry := unpack[claimResult](t, open("192.0.2.1", host, 1, 1), 200); retry != first {
 		t.Fatal(retry)
 	}
 	unpack[apiError](t, open("192.0.2.1", guest, 1, 2), 409)
-	unpack[apiError](t, open("192.0.2.1", guest, 2, 3), 429)
-	unpack[apiError](t, open("192.0.2.3", host, 2, 4), 429)
-	now = now.Add(time.Second)
-	unpack[event](t, open("192.0.2.1", guest, 2, 5), 200)
+	second := unpack[claimResult](t, open("192.0.2.1", guest, 2, 5), 200)
+	if first.Balance.Remaining != 1 || second.Balance.Remaining != 0 {
+		t.Fatal(first.Balance, second.Balance)
+	}
+	unpack[apiError](t, open("192.0.2.1", guest, 3, 4), 429)
 	now = now.Add(time.Second)
 	s.db.Close()
 	s = start()
@@ -186,7 +187,7 @@ func TestNameAndTrustedIP(t *testing.T) {
 func TestFreshCookiesShareCloudflareIPLimit(t *testing.T) {
 	now := time.Now()
 	s := &server{rooms: map[string]*draw{}, listeners: map[string]map[chan event]struct{}{}, trustCloudflare: true, now: func() time.Time { return now }}
-	setup := command{Title: "Test", Name: "Host", Total: 3, Prizes: []prize{{"卡片", 3}}, Rule: rule{Unit: "minute", Every: 10}}
+	setup := command{Title: "Test", Name: "Host", Total: 3, Prizes: []prize{{"卡片", 3}}, Rule: rule{Unit: "minute", Every: 10, Capacity: 1}}
 	created := call(t, s.entry(true), "10.50.0.3", nil, setup)
 	lobby := unpack[board](t, created, 200)
 	open := func(code string, cookie *http.Cookie, ip string, box int) *httptest.ResponseRecorder {
@@ -228,16 +229,22 @@ func TestOneOpeningPerConfiguredInterval(t *testing.T) {
 			if !tc.rule.valid() {
 				t.Fatal(tc.rule)
 			}
-			d := draw{Rule: tc.rule, Boxes: []box{{Open: &opening{By: "A", IP: "ip", At: now}}}}
-			if wait, spent := d.cooldown("B", "ip", now.Add(tc.interval-time.Second)); wait != time.Second || spent {
-				t.Fatal(wait, spent)
+			d := draw{Rule: tc.rule}
+			for range defaultCapacity {
+				d.Boxes = append(d.Boxes, box{Open: &opening{By: "A", IP: "ip", At: now}})
 			}
-			if wait, spent := d.cooldown("A", "another-ip", now.Add(tc.interval)); wait != 0 || spent {
-				t.Fatal(wait, spent)
+			if balance, wait := d.tokens("B", "ip", now.Add(tc.interval-time.Second)); balance.Remaining != 0 || wait != time.Second {
+				t.Fatal(balance, wait)
+			}
+			if balance, wait := d.tokens("A", "another-ip", now.Add(2*tc.interval)); balance.Remaining != 2 || wait != 0 {
+				t.Fatal(balance, wait)
+			}
+			if balance, _ := d.tokens("A", "ip", now.Add(20*tc.interval)); balance.Remaining != defaultCapacity || balance.Capacity != defaultCapacity {
+				t.Fatal(balance)
 			}
 		})
 	}
-	for _, invalid := range []rule{{Unit: "hour", Every: 169}, {Unit: "second", Every: 2, Count: 2}, {Unit: "day", Every: 2}} {
+	for _, invalid := range []rule{{Unit: "second", Every: 1, Capacity: 11}, {Unit: "second", Every: 1, Capacity: -1}, {Unit: "hour", Every: 169}, {Unit: "second", Every: 2, Count: 2}, {Unit: "day", Every: 2}} {
 		if invalid.valid() {
 			t.Fatal(invalid)
 		}
@@ -309,5 +316,58 @@ func TestDrawClosesWhenLastPrizeIsClaimed(t *testing.T) {
 	board := unpack[board](t, call(t, s.entry(false), "192.0.2.1", cookie, command{Code: lobby.Code}), 200)
 	if !board.Closed || board.Opened != 1 || !board.Ends.Equal(lobby.Ends) {
 		t.Fatal(board)
+	}
+}
+
+func TestLegacyDrawUsesFiveTokensAfterRestart(t *testing.T) {
+	now := time.Now()
+	path := filepath.Join(t.TempDir(), "legacy.sqlite")
+	db, err := roomdb.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := &http.Cookie{Name: browserCookie, Value: strings.Repeat("a", 64)}
+	code := "ABCDEF012345"
+	old := draw{Title: "Existing", Owner: "Host", Secret: "existing", Ends: now.Add(lifetime),
+		Rule:    rule{Unit: "minute", Every: 10},
+		Players: map[string]string{digest("existing", "browser:"+cookie.Value): "Host"},
+		Boxes:   make([]box, 7), Opened: 1}
+	for i := range old.Boxes {
+		old.Boxes[i].Prize = "Gift"
+	}
+	old.Boxes[0].Open = &opening{By: "Host", IP: digest("existing", "ip:192.0.2.1"), At: now, Request: fmt.Sprintf("%064x", 1)}
+	if err = db.Save(gameKey, code, old.Ends, &old); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err = roomdb.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := &server{db: db, now: func() time.Time { return now }}
+	view := unpack[board](t, call(t, s.entry(false), "192.0.2.1", cookie, command{Code: code}), 200)
+	if view.Rule.Capacity != 5 || view.Opened != 1 {
+		t.Fatal(view)
+	}
+	open := func(n int) *httptest.ResponseRecorder {
+		return call(t, s.open, "192.0.2.1", cookie, command{Code: code, Number: n, Request: fmt.Sprintf("%064x", n)})
+	}
+	for i := 2; i <= 5; i++ {
+		result := unpack[claimResult](t, open(i), 200)
+		if result.Balance.Remaining != 5-i || result.Balance.Capacity != 5 {
+			t.Fatal(result)
+		}
+	}
+	blocked := unpack[apiError](t, open(6), 429)
+	if blocked.RetryMS != 600000 || blocked.Balance == nil || blocked.Balance.Remaining != 0 {
+		t.Fatal(blocked)
+	}
+	now = now.Add(10 * time.Minute)
+	if result := unpack[claimResult](t, open(6), 200); result.Balance.Remaining != 0 {
+		t.Fatal(result)
 	}
 }

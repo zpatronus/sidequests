@@ -44,6 +44,8 @@ Mount persistent storage at `/data`. Leave `SIDEQUESTS_STORAGE` unset to use SQL
 
 `/blind-box/` stores draws, prize placement, openings, and per-draw hashes of browser cookies and IPs in the shared SQLite database. Draws expire seven days after creation. Set `BLIND_BOX_TRUST_CF_IP=1` when serving through the trusted Deplexo/Cloudflare path and direct access to the origin is blocked. This uses `CF-Connecting-IP` as the visitor address. Without that setting the app uses the socket peer address.
 
+Each draw has a bucket of one to ten opening tokens, with a default capacity of five. A successful opening spends one token. The bucket refills one token at the configured interval, or stays depleted in the no-refill mode. A missing capacity in an existing snapshot is interpreted as five, with usage reconstructed from recorded openings.
+
 ## Adding an app
 
 Put its Go handler and embedded assets in `internal/<name>`, mount it in `main.go`, and add a card to `web/index.html`. Browser links and requests must use the app's public prefix.

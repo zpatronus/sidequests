@@ -7,8 +7,8 @@ const boardElement = $('board')
 const dialog = $('reveal')
 const notice = $('room-notice')
 let mode = 'join'
-let room, events, pending = false, expired = false, spent = false
-let nextRequestAt = 0, blockedUntil = 0, revealLocked = false, revealTimer
+let room, events, pending = false, expired = false
+let revealLocked = false, revealTimer
 let pendingBox, ownUpdate, feedbackBubble
 const boxes = new Map()
 const opened = new Map()
@@ -171,7 +171,10 @@ $('entry-form').onsubmit = async event => {
   const Unit = $('unit').value
   const data = mode === 'join' ? {Code,Name} : {
     Name, Title:$('title').value.trim(), Total:Number($('total').value),
-    Prizes:prizes(), Rule:$('interval').disabled ? {Unit,Count:1} : {Unit,Every:Number($('interval').value)}
+    Prizes:prizes(), Rule:{
+      Unit, Capacity:Number($('capacity').value),
+      ...($('interval').disabled ? {Count:1} : {Every:Number($('interval').value)})
+    }
   }
   const button = $('entry-submit')
   button.disabled = true
@@ -300,17 +303,15 @@ function clickPoint(button,event) {
 
 function waitMessage(milliseconds) {
   const seconds = Math.ceil(milliseconds/1000)
-  if (seconds < 60) return '点得太快，请等 ' + seconds + ' 秒'
+  if (seconds < 60) return '还有 ' + seconds + ' 秒补充'
   const minutes = Math.ceil(seconds/60)
   const hours = Math.floor(minutes/60)
   const duration = hours ? hours + ' 小时' + (minutes%60 ? ' ' + minutes%60 + ' 分钟' : '') : minutes + ' 分钟'
-  return '请等待 ' + duration + ' 再开'
+  return '还有 ' + duration + ' 补充'
 }
 
-function openingInterval(rule) {
-  const unit = intervalUnits[rule.Unit]
-  if (unit && rule.Every) return rule.Every * unit.seconds * 1000
-  return rule.Unit === 'day' ? 86400000 : 1000
+function balanceLabel(balance) {
+  return balance ? ' · 剩余 ' + balance.Remaining + ' / ' + balance.Capacity + ' 次' : ''
 }
 
 function showFeedback(point,message) {
@@ -323,12 +324,8 @@ async function claim(number,event) {
   if (expired || room.Closed) return
   const button = boxes.get(number).button
   const point = clickPoint(button,event)
-  if (spent) { showFeedback(point,'你已使用本场开盒机会'); return }
-  const wait = Math.max(blockedUntil-Date.now(),nextRequestAt-performance.now())
-  if (wait > 0) { showFeedback(point,waitMessage(wait)); return }
   if (pending) { showFeedback(point,'正在开盒…'); return }
 
-  nextRequestAt = performance.now() + 1000
   pending = true
   pendingBox = number
   button.classList.add('claiming')
@@ -343,22 +340,16 @@ async function claim(number,event) {
     catch (error) {
       if (error.Code) throw error
       // Reuse the same request ID after a lost response.
-      const delay = nextRequestAt - performance.now()
-      if (delay > 0) await new Promise(resolve => setTimeout(resolve,delay))
       if (expired) return
-      nextRequestAt = performance.now() + 1000
       result = await post('open',input)
     }
-    blockedUntil = Date.now() + openingInterval(room.Rule)
     await intro
     if (expired) return
     renderOpening(result)
-    if (room.Rule.Unit === 'once') {
-      spent = true
-      notice.textContent = '你已使用本场开盒机会'
-    }
     const prize = Boolean(result.Box.Prize)
-    const animation = floatBubble(point,prize ? '✦ 抢到奖品' : '空盒',prize ? 'prize-bubble' : '')
+    const message = (prize ? '✦ 抢到奖品' : '空盒') + balanceLabel(result.Balance)
+    $('opening-status').textContent = message
+    const animation = floatBubble(point,message,prize ? 'prize-bubble' : '')
     if (prize) {
       await animation
       if (!expired) reveal(result.Box,true)
@@ -371,12 +362,10 @@ async function claim(number,event) {
         room.Closed = true
         remaining()
       }
-      spent = error.Code === 'spent'
       const retry = Math.max(0,error.RetryMS || 0)
       const sharedIP = error.Code === 'cooldown_ip'
-      if (retry > 0 && !sharedIP) blockedUntil = Date.now() + retry
       const message = retry > 0 ? waitMessage(retry) : error.message || '连接失败，请重试'
-      showFeedback(point,sharedIP ? '同一 IP · ' + message : message)
+      showFeedback(point,(sharedIP ? '同一 IP · ' : '') + message + balanceLabel(error.Balance))
     }
   } finally {
     if (ownUpdate && !expired) renderOpening(ownUpdate)

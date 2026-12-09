@@ -31,11 +31,13 @@ import (
 var assets embed.FS
 
 const (
-	gameKey       = "blindbox"
-	browserCookie = "blindbox_browser"
-	lifetime      = 7 * 24 * time.Hour
-	maxBoxes      = 1000
-	maxPlayers    = 10000
+	gameKey         = "blindbox"
+	browserCookie   = "blindbox_browser"
+	lifetime        = 7 * 24 * time.Hour
+	maxBoxes        = 1000
+	maxPlayers      = 10000
+	defaultCapacity = 5
+	maxCapacity     = 10
 )
 
 var codePattern = regexp.MustCompile("^[A-F0-9]{12}$")
@@ -47,9 +49,10 @@ type prize struct {
 }
 
 type rule struct {
-	Unit  string
-	Count int `json:",omitempty"` // successful openings per unit on older draws
-	Every int `json:",omitempty"` // one successful opening per this many units
+	Unit     string
+	Count    int `json:",omitempty"` // successful openings per unit on older draws
+	Every    int `json:",omitempty"` // one refill per this many units
+	Capacity int `json:",omitempty"`
 }
 
 func (r rule) interval() time.Duration {
@@ -69,7 +72,21 @@ func (r rule) interval() time.Duration {
 	return unit * time.Duration(max(1, r.Every))
 }
 
+func (r rule) capacity() int {
+	if r.Capacity == 0 {
+		return defaultCapacity
+	}
+	return r.Capacity
+}
+
+func (r rule) refillInterval() time.Duration {
+	return r.interval() / time.Duration(max(1, r.Count))
+}
+
 func (r rule) valid() bool {
+	if r.Capacity < 0 || r.Capacity > maxCapacity {
+		return false
+	}
 	switch r.Unit {
 	case "once", "day":
 		return r.Count == 1 && r.Every == 0
@@ -128,6 +145,16 @@ type event struct {
 	Expired bool
 }
 
+type tokenBalance struct {
+	Remaining int
+	Capacity  int
+}
+
+type claimResult struct {
+	event
+	Balance tokenBalance
+}
+
 type command struct {
 	Code, Name, Title, Request string
 	Total, Number              int
@@ -138,6 +165,7 @@ type command struct {
 type apiError struct {
 	Code, Message string
 	RetryMS       int64
+	Balance       *tokenBalance `json:",omitempty"`
 }
 
 type server struct {
@@ -329,10 +357,15 @@ func jsonResponse(w http.ResponseWriter, status int, value any) {
 }
 
 func fail(w http.ResponseWriter, status int, code, message string, wait time.Duration) {
+	writeAPIError(w, status, apiError{Code: code, Message: message}, wait)
+}
+
+func writeAPIError(w http.ResponseWriter, status int, problem apiError, wait time.Duration) {
 	if wait > 0 {
 		w.Header().Set("Retry-After", fmt.Sprint((wait+time.Second-1)/time.Second))
 	}
-	jsonResponse(w, status, apiError{Code: code, Message: message, RetryMS: wait.Milliseconds()})
+	problem.RetryMS = wait.Milliseconds()
+	jsonResponse(w, status, problem)
 }
 
 func storageError(w http.ResponseWriter, err error) {
@@ -449,6 +482,7 @@ func (s *server) entry(create bool) http.HandlerFunc {
 					break
 				}
 			}
+			c.Rule.Capacity = c.Rule.capacity()
 			d = &draw{Title: c.Title, Owner: c.Name, Secret: secret, Ends: now.Add(lifetime), Rule: c.Rule, Boxes: boxes, Players: map[string]string{}}
 		} else {
 			var err error
@@ -522,34 +556,49 @@ func (d *draw) board(code, name string) board {
 			items = append(items, publicBox{Number: i + 1, By: b.Open.By, Prize: b.Prize})
 		}
 	}
-	return board{Code: code, Title: d.Title, Owner: d.Owner, You: name, Ends: d.Ends, Rule: d.Rule, Total: len(d.Boxes), Opened: d.Opened, Closed: d.prizesExhausted(), Boxes: items}
+	rule := d.Rule
+	rule.Capacity = rule.capacity()
+	return board{Code: code, Title: d.Title, Owner: d.Owner, You: name, Ends: d.Ends, Rule: rule, Total: len(d.Boxes), Opened: d.Opened, Closed: d.prizesExhausted(), Boxes: items}
 }
 
-func (d *draw) cooldown(name, ip string, now time.Time) (time.Duration, bool) {
+// History is the durable record of token usage. Replay it for the same
+// browser OR IP, counting an opening that matches both only once.
+func (d *draw) tokens(name, ip string, now time.Time) (tokenBalance, time.Duration) {
 	times := make([]time.Time, 0)
-	var last time.Time
-	interval := d.Rule.interval()
 	for _, b := range d.Boxes {
-		if b.Open == nil || (b.Open.By != name && (ip == "" || ip != b.Open.IP)) {
-			continue
-		}
-		if d.Rule.Unit == "once" {
-			return 0, true
-		}
-		if b.Open.At.After(last) {
-			last = b.Open.At
-		}
-		if now.Sub(b.Open.At) < interval {
+		if b.Open != nil && (b.Open.By == name || ip != "" && b.Open.IP == ip) {
 			times = append(times, b.Open.At)
 		}
 	}
-	wait := max(time.Duration(0), last.Add(time.Second).Sub(now))
-	count := max(1, d.Rule.Count)
-	if len(times) < count {
-		return wait, false
-	}
 	slices.SortFunc(times, func(a, b time.Time) int { return a.Compare(b) })
-	return max(wait, times[len(times)-count].Add(interval).Sub(now)), false
+	capacity := d.Rule.capacity()
+	remaining := capacity
+	interval := d.Rule.refillInterval()
+	var next time.Time
+	refill := func(at time.Time) {
+		if next.IsZero() || at.Before(next) {
+			return
+		}
+		restored := min(capacity-remaining, 1+int(at.Sub(next)/interval))
+		remaining += restored
+		next = next.Add(time.Duration(restored) * interval)
+		if remaining == capacity {
+			next = time.Time{}
+		}
+	}
+	for _, at := range times {
+		refill(at)
+		if remaining == capacity && interval > 0 {
+			next = at.Add(interval)
+		}
+		remaining = max(0, remaining-1)
+	}
+	refill(now)
+	wait := time.Duration(0)
+	if remaining == 0 && !next.IsZero() {
+		wait = max(0, next.Sub(now))
+	}
+	return tokenBalance{Remaining: remaining, Capacity: capacity}, wait
 }
 
 func (s *server) open(w http.ResponseWriter, r *http.Request) {
@@ -589,37 +638,42 @@ func (s *server) open(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b := &d.Boxes[c.Number-1]
-	if b.Open != nil && b.Open.By == name && b.Open.Request == c.Request {
-		jsonResponse(w, 200, event{Box: publicBox{Number: c.Number, By: name, Prize: b.Prize}, Opened: d.Opened, Closed: d.prizesExhausted()})
-		return
-	}
-	if b.Open != nil {
-		fail(w, 409, "taken", "这个盒子被抢先打开了", 0)
-		return
-	}
-	if d.prizesExhausted() {
+	replay := b.Open != nil && b.Open.By == name && b.Open.Request == c.Request
+	if b.Open == nil && d.prizesExhausted() {
 		fail(w, 409, "closed", "奖品已全部开出", 0)
 		return
 	}
 	ip := s.clientIP(r)
-	if ip == "" {
+	if ip == "" && b.Open == nil {
 		fail(w, 503, "client_ip", "暂时无法验证连接，请重试", 0)
 		return
 	}
-	ip = digest(d.Secret, "ip:"+ip)
-	wait, spent := d.cooldown(name, ip, now)
-	if spent || wait > 0 {
-		browserWait, browserSpent := d.cooldown(name, "", now)
+	if ip != "" {
+		ip = digest(d.Secret, "ip:"+ip)
+	}
+	balance, wait := d.tokens(name, ip, now)
+	if replay {
+		jsonResponse(w, 200, claimResult{event: event{Box: publicBox{Number: c.Number, By: name, Prize: b.Prize}, Opened: d.Opened, Closed: d.prizesExhausted()}, Balance: balance})
+		return
+	}
+	if b.Open != nil {
+		writeAPIError(w, 409, apiError{Code: "taken", Message: "这个盒子被抢先打开了", Balance: &balance}, 0)
+		return
+	}
+	if balance.Remaining == 0 {
+		browser, browserWait := d.tokens(name, "", now)
+		problem := apiError{Balance: &balance}
 		switch {
-		case spent && !browserSpent:
-			fail(w, 429, "spent_ip", "同一 IP 已使用本场的开盒机会", 0)
-		case spent:
-			fail(w, 429, "spent", "你已经使用了本场的开盒机会", 0)
-		case wait > browserWait:
-			fail(w, 429, "cooldown_ip", "同一 IP 还在冷却中", wait)
+		case wait == 0 && browser.Remaining > 0:
+			problem.Code, problem.Message = "spent_ip", "同一 IP 的开盒次数已用完"
+		case wait == 0:
+			problem.Code, problem.Message = "spent", "本场开盒次数已用完"
+		case browser.Remaining > 0 || wait > browserWait:
+			problem.Code, problem.Message = "cooldown_ip", "同一 IP 的开盒次数正在补充"
 		default:
-			fail(w, 429, "cooldown", "还没到下次开盒时间", wait)
+			problem.Code, problem.Message = "cooldown", "开盒次数正在补充"
 		}
+		writeAPIError(w, 429, problem, wait)
 		return
 	}
 	b.Open = &opening{By: name, IP: ip, At: now, Request: c.Request}
@@ -630,7 +684,8 @@ func (s *server) open(w http.ResponseWriter, r *http.Request) {
 	}
 	update := event{Box: publicBox{Number: c.Number, By: name, Prize: b.Prize}, Opened: d.Opened, Closed: d.prizesExhausted()}
 	s.broadcast(c.Code, update)
-	jsonResponse(w, 200, update)
+	balance.Remaining--
+	jsonResponse(w, 200, claimResult{event: update, Balance: balance})
 }
 
 func (s *server) broadcast(code string, update event) {
