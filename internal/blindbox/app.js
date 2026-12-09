@@ -74,7 +74,7 @@ function addPrize(text = '', count = 1) {
   const quantity = document.createElement('input')
   quantity.type = 'number'
   quantity.min = 1
-  quantity.max = 5000
+  quantity.max = 1000
   quantity.required = true
   quantity.value = count
   quantity.setAttribute('aria-label','奖品数量')

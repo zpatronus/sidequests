@@ -252,3 +252,17 @@ func TestPageReferencesVersionedAssets(t *testing.T) {
 		}
 	}
 }
+
+func TestDrawBoxCountLimit(t *testing.T) {
+	s := &server{rooms: map[string]*draw{}, now: time.Now}
+	c := command{Title: "Box limit", Name: "Host", Total: 1001, Rule: rule{Unit: "once", Count: 1}}
+	rejected := unpack[apiError](t, call(t, s.entry(true), "192.0.2.1", nil, c), 400)
+	if rejected.Code != "total" {
+		t.Fatal(rejected)
+	}
+	c.Total = 1000
+	created := unpack[board](t, call(t, s.entry(true), "192.0.2.1", nil, c), 200)
+	if created.Total != 1000 {
+		t.Fatal(created.Total)
+	}
+}

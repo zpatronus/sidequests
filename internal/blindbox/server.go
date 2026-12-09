@@ -34,7 +34,7 @@ const (
 	gameKey       = "blindbox"
 	browserCookie = "blindbox_browser"
 	lifetime      = 7 * 24 * time.Hour
-	maxBoxes      = 5000
+	maxBoxes      = 1000
 	maxPlayers    = 10000
 )
 
@@ -275,7 +275,7 @@ func nameOK(name string) bool {
 }
 
 func prepare(c command) ([]box, bool, error) {
-	if c.Total < 1 || c.Total > maxBoxes || !c.Rule.valid() || len(c.Prizes) > 100 || c.Title == "" || utf8.RuneCountInString(c.Title) > 60 {
+	if !c.Rule.valid() || len(c.Prizes) > 100 || c.Title == "" || utf8.RuneCountInString(c.Title) > 60 {
 		return nil, false, nil
 	}
 	out := make([]box, c.Total)
@@ -411,6 +411,10 @@ func (s *server) entry(create bool) http.HandlerFunc {
 			}
 			if count >= roomdb.MaxActiveRooms {
 				fail(w, 409, "capacity", "盲盒房间已达上限，请稍后再试", 0)
+				return
+			}
+			if c.Total < 1 || c.Total > maxBoxes {
+				fail(w, 400, "total", "盒子数量必须在 1 至 1000 之间", 0)
 				return
 			}
 			boxes, ok, err := prepare(c)
