@@ -8,7 +8,8 @@ const dialog = $('reveal')
 const notice = $('room-notice')
 let mode = 'join'
 let room, events, pending = false, expired = false, spent = false
-let nextRequestAt = 0, blockedUntil = 0, openingNotice = '', revealLocked = false, revealTimer
+let nextRequestAt = 0, blockedUntil = 0, revealLocked = false, revealTimer
+let pendingBox, ownUpdate, feedbackBubble
 const boxes = new Map()
 const opened = new Map()
 
@@ -201,7 +202,11 @@ function mount(next) {
     syncBoard(JSON.parse(event.data))
     $('connection').textContent = '● 实时同步'
   })
-  events.addEventListener('opened',event => renderOpening(JSON.parse(event.data)))
+  events.addEventListener('opened',event => {
+    const update = JSON.parse(event.data)
+    if (update.Box.Number === pendingBox && update.Box.By === room.You) ownUpdate = update
+    else renderOpening(update)
+  })
   events.addEventListener('expired',expire)
   events.onerror = () => {
     if (Date.now() >= Date.parse(room.Ends)) expire()
@@ -261,14 +266,37 @@ function claimID() {
   return Array.from(crypto.getRandomValues(new Uint8Array(32)), n => n.toString(16).padStart(2,'0')).join('')
 }
 
+function clickPoint(button,event) {
+  const rect = button.getBoundingClientRect()
+  return event.detail ? {x:event.clientX,y:event.clientY} : {x:rect.left+rect.width/2,y:rect.top+rect.height/2}
+}
+
+function waitMessage(milliseconds) {
+  return '点得太快，请等 ' + Math.ceil(milliseconds/1000) + ' 秒'
+}
+
+function showFeedback(point,message) {
+  $('opening-status').textContent = message
+  feedbackBubble?.remove()
+  floatBubble(point,message,'feedback-bubble')
+}
+
 async function claim(number,event) {
-  if (pending || expired || spent || Date.now()<blockedUntil || performance.now()<nextRequestAt) return
+  if (expired) return
+  const button = boxes.get(number).button
+  const point = clickPoint(button,event)
+  if (spent) { showFeedback(point,'你已使用本场开盒机会'); return }
+  const wait = Math.max(blockedUntil-Date.now(),nextRequestAt-performance.now())
+  if (wait > 0) { showFeedback(point,waitMessage(wait)); return }
+  if (pending) { showFeedback(point,'正在开盒…'); return }
+
   nextRequestAt = performance.now() + 1000
   pending = true
-  const button = boxes.get(number).button
-  const rect = button.getBoundingClientRect()
-  const point = event.detail ? {x:event.clientX,y:event.clientY} : {x:rect.left+rect.width/2,y:rect.top+rect.height/2}
+  pendingBox = number
   button.classList.add('claiming')
+  button.setAttribute('aria-busy','true')
+  const intro = matchMedia('(prefers-reduced-motion: reduce)').matches
+    ? Promise.resolve() : new Promise(resolve => setTimeout(resolve,220))
   const input = {Code:room.Code,Number:number,Request:claimID()}
   notice.textContent = ''
   try {
@@ -283,60 +311,63 @@ async function claim(number,event) {
       nextRequestAt = performance.now() + 1000
       result = await post('open',input)
     }
+    blockedUntil = Date.now() + 1000
+    await intro
     if (expired) return
     renderOpening(result)
-    blockedUntil = Date.now() + 1000
-    openingNotice = '稍等即可再次开盒'
     if (room.Rule.Unit === 'once') {
       spent = true
       notice.textContent = '你已使用本场开盒机会'
     }
-    const animation = openingBubble(point,Boolean(result.Box.Prize))
-    if (result.Box.Prize) {
+    const prize = Boolean(result.Box.Prize)
+    const animation = floatBubble(point,prize ? '✦ 抢到奖品' : '空盒',prize ? 'prize-bubble' : '')
+    if (prize) {
       await animation
       if (!expired) reveal(result.Box,true)
     }
   } catch (error) {
+    await intro
     if (error.Code === 'expired') expire()
     else if (!expired) {
       spent = error.Code === 'spent'
-      blockedUntil = Date.now() + (error.RetryMS || 0)
-      openingNotice = error.Message || '连接失败，请重试'
-      notice.textContent = openingNotice
+      const retry = Math.max(0,error.RetryMS || 0)
+      if (retry > 0) blockedUntil = Date.now() + retry
+      showFeedback(point,retry > 0 ? waitMessage(retry) : error.Message || '连接失败，请重试')
     }
   } finally {
+    if (ownUpdate && !expired) renderOpening(ownUpdate)
+    ownUpdate = undefined
+    pendingBox = undefined
     pending = false
     button.classList.remove('claiming')
+    button.removeAttribute('aria-busy')
   }
 }
 
 setInterval(() => {
-  if (!room || expired) return
-  if (Date.now() >= Date.parse(room.Ends)) { expire(); return }
-  if (!blockedUntil || spent) return
-  const seconds = Math.ceil((blockedUntil-Date.now())/1000)
-  if (seconds > 0) {
-    const message = openingNotice + ' · ' + seconds + ' 秒'
-    if (notice.textContent !== message) notice.textContent = message
-  }
-  else { blockedUntil = 0; notice.textContent = '' }
+  if (room && !expired && Date.now() >= Date.parse(room.Ends)) expire()
 },250)
 
-function openingBubble(point, prize) {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve()
+function floatBubble(point, message, kind) {
   const bubble = document.createElement('span')
-  bubble.className = 'opening-bubble' + (prize ? ' prize-bubble' : '')
-  bubble.textContent = prize ? '✦ 抢到奖品' : '空盒'
+  bubble.className = 'opening-bubble' + (kind ? ' ' + kind : '')
+  bubble.textContent = message
   bubble.setAttribute('aria-hidden','true')
-  bubble.style.left = Math.max(58,Math.min(innerWidth-58,point.x)) + 'px'
-  bubble.style.top = Math.max(74,point.y-9) + 'px'
   document.body.append(bubble)
+  const edge = bubble.offsetWidth/2 + 5
+  bubble.style.left = Math.max(edge,Math.min(innerWidth-edge,point.x)) + 'px'
+  bubble.style.top = Math.max(74,point.y-9) + 'px'
+  if (kind === 'feedback-bubble') feedbackBubble = bubble
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    setTimeout(() => bubble.remove(),1000)
+    return Promise.resolve()
+  }
   const animation = bubble.animate([
     {transform:'translate(-50%, -35%) scale(.8)',opacity:0},
     {transform:'translate(-50%, -70%) scale(1)',opacity:1,offset:.24},
     {transform:'translate(-50%, -130%) scale(1)',opacity:1,offset:.65},
     {transform:'translate(-50%, -200%) scale(.97)',opacity:0}
-  ],{duration:740,easing:'cubic-bezier(.2,.6,.24,1)'})
+  ],{duration:kind === 'feedback-bubble' ? 1000 : 740,easing:'cubic-bezier(.2,.6,.24,1)'})
   return animation.finished.catch(() => {}).finally(() => bubble.remove())
 }
 

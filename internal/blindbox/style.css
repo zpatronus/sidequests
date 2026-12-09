@@ -97,8 +97,15 @@ dialog h2 { color:var(--accent); font-size:1.4rem }
   .box .opener { font-size:.65rem }
   .box .icon { width:22px }
 }
-@media(prefers-reduced-motion:reduce) { .box.pop { animation:none } }
 .box.claiming { outline:1px solid var(--accent); outline-offset:-1px }
+.box.claiming .icon.sealed::before { animation:lift-lid .22s ease-out both }
+@keyframes lift-lid {
+  from { transform:translateY(0) rotate(0) }
+  to { transform:translateY(-8px) rotate(-18deg) }
+}
+@media(prefers-reduced-motion:reduce) { .box.pop,.box.claiming .icon.sealed::before { animation:none } }
+.sr-only { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+
 
 
 .opening-bubble {
@@ -113,5 +120,7 @@ dialog h2 { color:var(--accent); font-size:1.4rem }
   color:var(--ink);
   box-shadow:0 5px 18px #0005;
   font-size:.85rem;
+  transform:translate(-50%, -100%);
 }
+.feedback-bubble { border-color:#b97c5a; background:#3c2b23; color:#ffd1a9 }
 .prize-bubble { border-color:#e3c077; background:#493a21; color:#ffe1a4 }
