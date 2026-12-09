@@ -97,6 +97,27 @@ function updateEmpty() {
   $('empty-count').textContent = blanks < 0 ? '奖品数量超过盒子总数' : '空盒 ' + blanks + ' 个'
 }
 
+async function post(action, data) {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(),10000)
+  try {
+    const response = await fetch('./api/' + action, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(data), signal:controller.signal
+    })
+    if (!response.headers.get('Content-Type')?.includes('application/json')) {
+      throw new Error('服务器返回了意外响应（HTTP ' + response.status + '），请刷新后重试')
+    }
+    const result = await response.json()
+    if (!response.ok) throw Object.assign(new Error(result.Message || '请求失败'),result)
+    return result
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error('请求超时，请重试')
+    if (error instanceof TypeError) throw new Error('无法连接服务器，请检查网络后重试')
+    throw error
+  } finally { clearTimeout(timeout) }
+}
+
 const intervalUnits = {
   hour:{label:'小时',seconds:3600},
   minute:{label:'分钟',seconds:60},
@@ -158,7 +179,7 @@ $('entry-form').onsubmit = async event => {
   try {
     mount(await post(mode,data))
   } catch (error) {
-    $('entry-notice').textContent = error.Message || '连接失败，请重试'
+    $('entry-notice').textContent = error.message || '连接失败，请重试'
   } finally { button.disabled = false }
 }
 
@@ -342,7 +363,7 @@ async function claim(number,event) {
       spent = error.Code === 'spent'
       const retry = Math.max(0,error.RetryMS || 0)
       if (retry > 0) blockedUntil = Date.now() + retry
-      showFeedback(point,retry > 0 ? waitMessage(retry) : error.Message || '连接失败，请重试')
+      showFeedback(point,retry > 0 ? waitMessage(retry) : error.message || '连接失败，请重试')
     }
   } finally {
     if (ownUpdate && !expired) renderOpening(ownUpdate)

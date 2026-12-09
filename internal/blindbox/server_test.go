@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -231,6 +232,23 @@ func TestOneOpeningPerConfiguredInterval(t *testing.T) {
 	for _, invalid := range []rule{{Unit: "hour", Every: 169}, {Unit: "second", Every: 2, Count: 2}, {Unit: "day", Every: 2}} {
 		if invalid.valid() {
 			t.Fatal(invalid)
+		}
+	}
+}
+
+func TestPageReferencesVersionedAssets(t *testing.T) {
+	h := Handler(context.Background(), nil, false)
+	page := httptest.NewRecorder()
+	h.ServeHTTP(page, httptest.NewRequest("GET", "/", nil))
+	for _, pattern := range []string{`app-[0-9a-f]{16}\.js`, `style-[0-9a-f]{16}\.css`} {
+		file := regexp.MustCompile(pattern).FindString(page.Body.String())
+		if file == "" {
+			t.Fatal("missing versioned asset", pattern)
+		}
+		response := httptest.NewRecorder()
+		h.ServeHTTP(response, httptest.NewRequest("GET", "/"+file, nil))
+		if response.Code != 200 || response.Body.Len() == 0 {
+			t.Fatalf("%s: %d", file, response.Code)
 		}
 	}
 }

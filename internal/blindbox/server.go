@@ -153,17 +153,31 @@ func Handler(ctx context.Context, db *roomdb.Store, trustCloudflare bool) http.H
 		go s.maintain(ctx)
 	}
 	mux := http.NewServeMux()
-	for _, asset := range []struct{ route, file, mime string }{
-		{"/{$}", "index.html", "text/html; charset=utf-8"},
-		{"/app.js", "app.js", "text/javascript; charset=utf-8"},
-		{"/style.css", "style.css", "text/css; charset=utf-8"},
+	page, _ := assets.ReadFile("index.html")
+	script, _ := assets.ReadFile("app.js")
+	style, _ := assets.ReadFile("style.css")
+	versionedName := func(name, ext string, data []byte) string {
+		sum := sha256.Sum256(data)
+		return fmt.Sprintf("%s-%x.%s", name, sum[:8], ext)
+	}
+	scriptName := versionedName("app", "js", script)
+	styleName := versionedName("style", "css", style)
+	html := strings.NewReplacer(`src="app.js"`, `src="`+scriptName+`"`, `href="style.css"`, `href="`+styleName+`"`).Replace(string(page))
+	for _, asset := range []struct {
+		route, mime string
+		data        []byte
+	}{
+		{"/{$}", "text/html; charset=utf-8", []byte(html)},
+		{"/app.js", "text/javascript; charset=utf-8", script},
+		{"/" + scriptName, "text/javascript; charset=utf-8", script},
+		{"/style.css", "text/css; charset=utf-8", style},
+		{"/" + styleName, "text/css; charset=utf-8", style},
 	} {
 		mux.HandleFunc("GET "+asset.route, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", asset.mime)
 			w.Header().Set("Cache-Control", "no-cache")
 			w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; object-src 'none'")
-			data, _ := assets.ReadFile(asset.file)
-			w.Write(data)
+			w.Write(asset.data)
 		})
 	}
 	mux.HandleFunc("GET /illustration.svg", func(w http.ResponseWriter, r *http.Request) {
