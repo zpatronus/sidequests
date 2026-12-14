@@ -62,7 +62,7 @@ func TestBlindBoxLifecycle(t *testing.T) {
 	create := call(t, s.entry(true), "192.0.2.1", nil, command{Title: "校园礼物", Name: "Alex小林12", Total: 4, Prizes: []prize{{"校庆明信片", 4}}, Rule: rule{Unit: "hour", Count: 2, Capacity: 2}})
 	host := create.Result().Cookies()[0]
 	lobby := unpack[board](t, create, 200)
-	if lobby.Total != 4 || len(lobby.Boxes) != 0 || strings.Contains(create.Body.String(), "校庆明信片") {
+	if lobby.Total != 4 || len(lobby.Boxes) != 0 || len(lobby.Prizes) != 1 || lobby.Prizes[0] != (prize{Text: "校庆明信片", Count: 4}) {
 		t.Fatal(create.Body)
 	}
 	joined := call(t, s.entry(false), "192.0.2.1", nil, command{Code: lobby.Code, Name: "同学"})
@@ -276,6 +276,10 @@ func TestDrawBoxCountLimit(t *testing.T) {
 		t.Fatal(rejected)
 	}
 	c.Total = 1000
+	if rejected := unpack[apiError](t, call(t, s.entry(true), "192.0.2.1", nil, c), 400); rejected.Code != "prizes" {
+		t.Fatal(rejected)
+	}
+	c.Prizes = []prize{{Text: "Gift", Count: 1}}
 	created := unpack[board](t, call(t, s.entry(true), "192.0.2.1", nil, c), 200)
 	if created.Total != 1000 {
 		t.Fatal(created.Total)

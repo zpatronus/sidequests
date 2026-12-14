@@ -137,6 +137,7 @@ type board struct {
 	Total, Opened           int
 	Closed                  bool
 	Boxes                   []publicBox
+	Prizes                  []prize
 	Balance                 tokenBalance
 }
 
@@ -462,6 +463,10 @@ func (s *server) entry(create bool) http.HandlerFunc {
 				fail(w, 400, "total", "盒子数量必须在 1 至 1000 之间", 0)
 				return
 			}
+			if len(c.Prizes) == 0 {
+				fail(w, 400, "prizes", "请至少添加一项奖品", 0)
+				return
+			}
 			boxes, ok, err := prepare(c)
 			if err != nil {
 				storageError(w, err)
@@ -561,15 +566,24 @@ func (d *draw) prizesExhausted() bool {
 
 func (d *draw) board(code, name, ip string, now time.Time) board {
 	items := make([]publicBox, 0, d.Opened)
+	totals := make(map[string]int)
 	for i, b := range d.Boxes {
+		if b.Prize != "" {
+			totals[b.Prize]++
+		}
 		if b.Open != nil {
 			items = append(items, publicBox{Number: i + 1, By: b.Open.By, Prize: b.Prize})
 		}
 	}
+	prizes := make([]prize, 0, len(totals))
+	for name, total := range totals {
+		prizes = append(prizes, prize{Text: name, Count: total})
+	}
+	slices.SortFunc(prizes, func(a, b prize) int { return strings.Compare(a.Text, b.Text) })
 	rule := d.Rule
 	rule.Capacity = rule.capacity()
 	balance, _ := d.tokens(name, ip, now)
-	return board{Code: code, Title: d.Title, Owner: d.Owner, You: name, Ends: d.Ends, Rule: rule, Total: len(d.Boxes), Opened: d.Opened, Closed: d.prizesExhausted(), Boxes: items, Balance: balance}
+	return board{Code: code, Title: d.Title, Owner: d.Owner, You: name, Ends: d.Ends, Rule: rule, Total: len(d.Boxes), Opened: d.Opened, Closed: d.prizesExhausted(), Boxes: items, Prizes: prizes, Balance: balance}
 }
 
 // History is the durable record of token usage. Replay it for the same

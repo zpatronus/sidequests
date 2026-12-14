@@ -169,10 +169,16 @@ $('entry-form').onsubmit = async event => {
     $('entry-notice').textContent = '请输入有效的盲盒邀请码'
     return
   }
+  const items = mode === 'create' ? prizes() : []
+  if (mode === 'create' && items.length === 0) {
+    $('entry-notice').textContent = '请至少添加一项奖品'
+    $('add-prize').focus()
+    return
+  }
   const Unit = $('unit').value
   const data = mode === 'join' ? {Code,Name} : {
     Name, Title:$('title').value.trim(), Total:Number($('total').value),
-    Prizes:prizes(), Rule:{
+    Prizes:items, Rule:{
       Unit, Capacity:Number($('capacity').value), GiftLimit:Number($('gift-limit').value),
       ...($('interval').disabled ? {Count:1} : {Every:Number($('interval').value)})
     }
@@ -205,7 +211,8 @@ function layout(total) {
     button.onclick = event => {
       const box = opened.get(number)
       if (box?.Prize) reveal(box,false)
-      else if (!box) claim(number,event)
+      else if (box) showFeedback(clickPoint(button,event),'空盒 · ' + box.By + ' 已开启')
+      else claim(number,event)
     }
     fragment.append(button)
     boxes.set(number,{button,icon,opener})
@@ -228,7 +235,6 @@ function mount(next) {
   })
   events.addEventListener('opened',event => {
     const update = JSON.parse(event.data)
-    updateBalance(update.Balance)
     if (update.Box.Number === pendingBox && update.Box.By === room.You) ownUpdate = update
     else renderOpening(update)
   })
@@ -248,18 +254,27 @@ function syncBoard(next) {
   $('identity').textContent = '你 · ' + room.You
   for (const box of next.Boxes) mark(box,false)
   room.Opened = Math.max(room.Opened,opened.size)
+  renderPrizeStatus()
   remaining()
   if (Date.now() >= Date.parse(room.Ends)) expire()
 }
 
 function remaining() {
   const count = room.Total - room.Opened
-  $('remaining').textContent = room.Closed ? '奖品已全部开出' : '剩余 ' + count + ' / ' + room.Total
+  $('remaining').textContent = room.Closed ? closedMessage() : '剩余 ' + count + ' / ' + room.Total
   if (room.Closed) {
     for (const [number,cell] of boxes) {
-      if (!opened.has(number)) cell.button.disabled = true
+      if (!opened.has(number)) {
+        cell.button.classList.add('is-closed')
+        cell.button.setAttribute('aria-disabled','true')
+        cell.button.setAttribute('aria-label',number + ' 号盒子，' + closedMessage())
+      }
     }
   }
+}
+
+function closedMessage() {
+  return room.Opened ? '奖品已全部开出' : '这场盲盒没有设置奖品'
 }
 
 function expire() {
@@ -269,6 +284,7 @@ function expire() {
   $('remaining').textContent = '盲盒已过期'
   notice.textContent = '这场盲盒已到期'
   $('token-summary').hidden = true
+  $('prize-summary').hidden = true
   boardElement.replaceChildren()
   boxes.clear()
   opened.clear()
@@ -280,12 +296,12 @@ function mark(box, animate) {
   if (!cell || opened.has(box.Number)) return
   opened.set(box.Number,box)
   const kind = box.Prize ? 'gift' : 'empty'
-  cell.button.classList.remove('claiming')
+  cell.button.classList.remove('claiming','is-closed')
+  cell.button.removeAttribute('aria-disabled')
   cell.button.classList.add('is-' + kind)
   if (animate) cell.button.classList.add('pop')
   cell.icon.className = 'icon ' + kind
   cell.opener.textContent = box.By
-  cell.button.disabled = !box.Prize
   cell.button.setAttribute('aria-label',box.Number + ' 号盒子，' + (box.Prize ? '查看奖品' : '空盒') + '，由 ' + box.By + ' 开启')
 }
 
@@ -294,6 +310,7 @@ function renderOpening(update) {
   mark(update.Box,true)
   room.Opened = Math.max(room.Opened,update.Opened)
   room.Closed ||= update.Closed
+  if (update.Box.Prize) renderPrizeStatus()
   remaining()
 }
 
@@ -329,7 +346,7 @@ function updateBalance(balance) {
 
 function renderBalance() {
   if (!displayedBalance || expired) return
-  const {Remaining, Capacity, GiftsWon, AsOfMS, RefillEveryMS, NextRefillMS} = displayedBalance
+  const {Remaining, Capacity, AsOfMS, RefillEveryMS, NextRefillMS} = displayedBalance
   const elapsed = performance.now() - balanceReceivedAt
   let tokens = Remaining, next = NextRefillMS
   if (next && RefillEveryMS > 0 && AsOfMS + elapsed >= next) {
@@ -341,9 +358,33 @@ function renderBalance() {
   const refill = RefillEveryMS ? '每 ' + refillDuration(RefillEveryMS) + ' 补 1 次' : '本场不补充'
   const status = !RefillEveryMS ? '' : tokens === Capacity ? ' · 次数已满' : ' · ' + waitMessage(next-AsOfMS-elapsed)
   $('token-refill').textContent = refill + status
-  const giftLimit = room?.Rule.GiftLimit
-  $('gift-progress').hidden = !giftLimit
-  if (giftLimit) $('gift-progress').textContent = '已获奖 ' + GiftsWon + ' / ' + giftLimit
+}
+
+function renderPrizeStatus() {
+  const prizes = room.Prizes || []
+  const counts = new Map()
+  let personal = 0
+  for (const box of opened.values()) {
+    if (!box.Prize) continue
+    counts.set(box.Prize,(counts.get(box.Prize) || 0) + 1)
+    if (box.By === room.You) personal++
+  }
+  const rows = prizes.map(prize => {
+    const row = document.createElement('li')
+    const name = document.createElement('span')
+    const count = document.createElement('strong')
+    name.textContent = prize.Text
+    count.textContent = '已开出 ' + (counts.get(prize.Text) || 0) + ' / ' + prize.Count
+    row.append(name,count)
+    return row
+  })
+  $('prize-progress').replaceChildren(...rows)
+  $('personal-wins').textContent = '你已经开出 ' + personal + ' 件奖品'
+  const limit = room.Rule.GiftLimit
+  $('personal-limit').textContent = '单人开出上限 ' + (limit ? limit + ' 件' : '不限')
+  const shared = (displayedBalance?.GiftsWon || 0) - personal
+  $('shared-wins').hidden = !limit || shared <= 0
+  if (limit && shared > 0) $('shared-wins').textContent = '同一 IP 另计 ' + shared + ' 件'
 }
 
 function balanceLabel(balance) {
@@ -357,9 +398,10 @@ function showFeedback(point,message) {
 }
 
 async function claim(number,event) {
-  if (expired || room.Closed) return
+  if (expired) return
   const button = boxes.get(number).button
   const point = clickPoint(button,event)
+  if (room.Closed) { showFeedback(point,closedMessage()); return }
   if (pending) { showFeedback(point,'正在开盒…'); return }
 
   pending = true
@@ -368,9 +410,9 @@ async function claim(number,event) {
   button.setAttribute('aria-busy','true')
   const intro = matchMedia('(prefers-reduced-motion: reduce)').matches
     ? Promise.resolve() : new Promise(resolve => setTimeout(resolve,220))
-  const input = {Code:room.Code,Number:number,Request:claimID()}
   notice.textContent = ''
   try {
+    const input = {Code:room.Code,Number:number,Request:claimID()}
     let result
     try { result = await post('open',input) }
     catch (error) {
@@ -399,6 +441,7 @@ async function claim(number,event) {
         remaining()
       }
       updateBalance(error.Balance)
+      if (error.Balance) renderPrizeStatus()
       const retry = Math.max(0,error.RetryMS || 0)
       const sharedIP = error.Code === 'cooldown_ip'
       const message = retry > 0 ? waitMessage(retry) : error.message || '连接失败，请重试'
@@ -433,7 +476,7 @@ function floatBubble(point, message, kind) {
   const holdMS = 1400
   const fadeMS = 400
   const duration = riseMS + holdMS + fadeMS
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (typeof bubble.animate !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches) {
     setTimeout(() => bubble.remove(),riseMS + holdMS)
     return Promise.resolve()
   }
