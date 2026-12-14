@@ -391,16 +391,20 @@ function floatBubble(point, message, kind) {
   bubble.style.left = Math.max(edge,Math.min(innerWidth-edge,point.x)) + 'px'
   bubble.style.top = Math.max(74,point.y-9) + 'px'
   if (kind === 'feedback-bubble') feedbackBubble = bubble
+  const riseMS = 600
+  const holdMS = 1400
+  const fadeMS = 400
+  const duration = riseMS + holdMS + fadeMS
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    setTimeout(() => bubble.remove(),1000)
+    setTimeout(() => bubble.remove(),riseMS + holdMS)
     return Promise.resolve()
   }
   const animation = bubble.animate([
-    {transform:'translate(-50%, -35%) scale(.8)',opacity:0},
-    {transform:'translate(-50%, -70%) scale(1)',opacity:1,offset:.24},
-    {transform:'translate(-50%, -130%) scale(1)',opacity:1,offset:.65},
-    {transform:'translate(-50%, -200%) scale(.97)',opacity:0}
-  ],{duration:kind === 'feedback-bubble' ? 1000 : 740,easing:'cubic-bezier(.2,.6,.24,1)'})
+    {transform:'translate(-50%, -35%)',opacity:.75,easing:'ease-out'},
+    {transform:'translate(-50%, -130%)',opacity:1,offset:riseMS/duration},
+    {transform:'translate(-50%, -130%)',opacity:1,offset:(riseMS+holdMS)/duration,easing:'ease-in'},
+    {transform:'translate(-50%, -155%)',opacity:0}
+  ],{duration})
   return animation.finished.catch(() => {}).finally(() => bubble.remove())
 }
 
