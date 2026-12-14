@@ -10,6 +10,7 @@ let mode = 'join'
 let room, events, pending = false, expired = false
 let revealLocked = false, revealTimer
 let pendingBox, ownUpdate, feedbackBubble
+let displayedBalance, balanceReceivedAt
 const boxes = new Map()
 const opened = new Map()
 
@@ -172,7 +173,7 @@ $('entry-form').onsubmit = async event => {
   const data = mode === 'join' ? {Code,Name} : {
     Name, Title:$('title').value.trim(), Total:Number($('total').value),
     Prizes:prizes(), Rule:{
-      Unit, Capacity:Number($('capacity').value),
+      Unit, Capacity:Number($('capacity').value), GiftLimit:Number($('gift-limit').value),
       ...($('interval').disabled ? {Count:1} : {Every:Number($('interval').value)})
     }
   }
@@ -227,6 +228,7 @@ function mount(next) {
   })
   events.addEventListener('opened',event => {
     const update = JSON.parse(event.data)
+    updateBalance(update.Balance)
     if (update.Box.Number === pendingBox && update.Box.By === room.You) ownUpdate = update
     else renderOpening(update)
   })
@@ -240,6 +242,7 @@ function mount(next) {
 function syncBoard(next) {
   next.Closed ||= room?.Closed
   room = next
+  updateBalance(next.Balance)
   $('room-code').textContent = '邀请码 ' + room.Code
   $('room-title').textContent = room.Title
   $('identity').textContent = '你 · ' + room.You
@@ -265,6 +268,7 @@ function expire() {
   $('connection').textContent = '已过期'
   $('remaining').textContent = '盲盒已过期'
   notice.textContent = '这场盲盒已到期'
+  $('token-summary').hidden = true
   boardElement.replaceChildren()
   boxes.clear()
   opened.clear()
@@ -286,6 +290,7 @@ function mark(box, animate) {
 }
 
 function renderOpening(update) {
+  updateBalance(update.Balance)
   mark(update.Box,true)
   room.Opened = Math.max(room.Opened,update.Opened)
   room.Closed ||= update.Closed
@@ -301,13 +306,44 @@ function clickPoint(button,event) {
   return event.detail ? {x:event.clientX,y:event.clientY} : {x:rect.left+rect.width/2,y:rect.top+rect.height/2}
 }
 
-function waitMessage(milliseconds) {
+function refillDuration(milliseconds) {
   const seconds = Math.ceil(milliseconds/1000)
-  if (seconds < 60) return '还有 ' + seconds + ' 秒补充'
+  if (seconds < 60) return seconds + ' 秒'
   const minutes = Math.ceil(seconds/60)
   const hours = Math.floor(minutes/60)
-  const duration = hours ? hours + ' 小时' + (minutes%60 ? ' ' + minutes%60 + ' 分钟' : '') : minutes + ' 分钟'
-  return '还有 ' + duration + ' 补充'
+  return hours ? hours + ' 小时' + (minutes%60 ? ' ' + minutes%60 + ' 分钟' : '') : minutes + ' 分钟'
+}
+
+function waitMessage(milliseconds) {
+  return '还有 ' + refillDuration(milliseconds) + ' 补充'
+}
+
+function updateBalance(balance) {
+  if (!balance) return
+  if (displayedBalance && (balance.Opened < displayedBalance.Opened ||
+      (balance.Opened === displayedBalance.Opened && balance.AsOfMS <= displayedBalance.AsOfMS))) return
+  displayedBalance = balance
+  balanceReceivedAt = performance.now()
+  renderBalance()
+}
+
+function renderBalance() {
+  if (!displayedBalance || expired) return
+  const {Remaining, Capacity, GiftsWon, AsOfMS, RefillEveryMS, NextRefillMS} = displayedBalance
+  const elapsed = performance.now() - balanceReceivedAt
+  let tokens = Remaining, next = NextRefillMS
+  if (next && RefillEveryMS > 0 && AsOfMS + elapsed >= next) {
+    const restored = Math.min(Capacity-tokens,1+Math.floor((AsOfMS+elapsed-next)/RefillEveryMS))
+    tokens += restored
+    next += restored*RefillEveryMS
+  }
+  $('token-count').textContent = '开盒次数 ' + tokens + ' / ' + Capacity
+  const refill = RefillEveryMS ? '每 ' + refillDuration(RefillEveryMS) + ' 补 1 次' : '本场不补充'
+  const status = !RefillEveryMS ? '' : tokens === Capacity ? ' · 次数已满' : ' · ' + waitMessage(next-AsOfMS-elapsed)
+  $('token-refill').textContent = refill + status
+  const giftLimit = room?.Rule.GiftLimit
+  $('gift-progress').hidden = !giftLimit
+  if (giftLimit) $('gift-progress').textContent = '已获奖 ' + GiftsWon + ' / ' + giftLimit
 }
 
 function balanceLabel(balance) {
@@ -362,6 +398,7 @@ async function claim(number,event) {
         room.Closed = true
         remaining()
       }
+      updateBalance(error.Balance)
       const retry = Math.max(0,error.RetryMS || 0)
       const sharedIP = error.Code === 'cooldown_ip'
       const message = retry > 0 ? waitMessage(retry) : error.message || '连接失败，请重试'
@@ -379,6 +416,7 @@ async function claim(number,event) {
 
 setInterval(() => {
   if (room && !expired && Date.now() >= Date.parse(room.Ends)) expire()
+  renderBalance()
 },250)
 
 function floatBubble(point, message, kind) {

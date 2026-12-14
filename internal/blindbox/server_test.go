@@ -55,7 +55,7 @@ func TestBlindBoxLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return &server{db: db, now: func() time.Time { return now }, listeners: map[string]map[chan event]struct{}{}}
+		return &server{db: db, now: func() time.Time { return now }, listeners: map[string]map[chan event]viewer{}}
 	}
 	s := start()
 	defer func() { s.db.Close() }()
@@ -72,7 +72,7 @@ func TestBlindBoxLifecycle(t *testing.T) {
 		return call(t, s.open, addr, cookie, command{Code: lobby.Code, Number: number, Request: fmt.Sprintf("%064x", request)})
 	}
 	updates := make(chan event, 4)
-	s.listeners[lobby.Code] = map[chan event]struct{}{updates: {}}
+	s.listeners[lobby.Code] = map[chan event]viewer{updates: {}}
 	first := unpack[claimResult](t, open("192.0.2.1", host, 1, 1), 200)
 	select {
 	case e := <-updates:
@@ -122,7 +122,7 @@ func TestBlindBoxLifecycle(t *testing.T) {
 
 func TestConcurrentClaimsAndLiveSnapshot(t *testing.T) {
 	now := time.Now()
-	s := &server{rooms: map[string]*draw{}, listeners: map[string]map[chan event]struct{}{}, now: func() time.Time { return now }}
+	s := &server{rooms: map[string]*draw{}, listeners: map[string]map[chan event]viewer{}, now: func() time.Time { return now }}
 	created := call(t, s.entry(true), "192.0.2.1", nil, command{Title: "礼物", Name: "Alpha", Total: 2, Prizes: []prize{{"卡片", 2}}, Rule: rule{Unit: "day", Count: 1}})
 	lobby := unpack[board](t, created, 200)
 	guest := call(t, s.entry(false), "192.0.2.2", nil, command{Code: lobby.Code, Name: "Beta"})
@@ -186,7 +186,7 @@ func TestNameAndTrustedIP(t *testing.T) {
 
 func TestFreshCookiesShareCloudflareIPLimit(t *testing.T) {
 	now := time.Now()
-	s := &server{rooms: map[string]*draw{}, listeners: map[string]map[chan event]struct{}{}, trustCloudflare: true, now: func() time.Time { return now }}
+	s := &server{rooms: map[string]*draw{}, listeners: map[string]map[chan event]viewer{}, trustCloudflare: true, now: func() time.Time { return now }}
 	setup := command{Title: "Test", Name: "Host", Total: 3, Prizes: []prize{{"卡片", 3}}, Rule: rule{Unit: "minute", Every: 10, Capacity: 1}}
 	created := call(t, s.entry(true), "10.50.0.3", nil, setup)
 	lobby := unpack[board](t, created, 200)
@@ -284,7 +284,7 @@ func TestDrawBoxCountLimit(t *testing.T) {
 
 func TestDrawClosesWhenLastPrizeIsClaimed(t *testing.T) {
 	now := time.Now()
-	s := &server{rooms: map[string]*draw{}, listeners: map[string]map[chan event]struct{}{}, now: func() time.Time { return now }}
+	s := &server{rooms: map[string]*draw{}, listeners: map[string]map[chan event]viewer{}, now: func() time.Time { return now }}
 	created := call(t, s.entry(true), "192.0.2.1", nil, command{Title: "Test", Name: "Host", Total: 3, Prizes: []prize{{"Card", 1}}, Rule: rule{Unit: "second", Every: 1}})
 	lobby := unpack[board](t, created, 200)
 	if lobby.Closed {
@@ -300,11 +300,11 @@ func TestDrawClosesWhenLastPrizeIsClaimed(t *testing.T) {
 		}
 	}
 	claim := command{Code: lobby.Code, Number: gift, Request: fmt.Sprintf("%064x", 1)}
-	result := unpack[event](t, call(t, s.open, "192.0.2.1", cookie, claim), 200)
+	result := unpack[claimResult](t, call(t, s.open, "192.0.2.1", cookie, claim), 200)
 	if !result.Closed || result.Box.Prize != "Card" {
 		t.Fatal(result)
 	}
-	if replay := unpack[event](t, call(t, s.open, "192.0.2.1", cookie, claim), 200); replay != result {
+	if replay := unpack[claimResult](t, call(t, s.open, "192.0.2.1", cookie, claim), 200); replay != result {
 		t.Fatal(replay)
 	}
 	now = now.Add(time.Second)
@@ -370,4 +370,47 @@ func TestLegacyDrawUsesFiveTokensAfterRestart(t *testing.T) {
 	if result := unpack[claimResult](t, open(6), 200); result.Balance.Remaining != 0 {
 		t.Fatal(result)
 	}
+}
+
+func TestGiftLimitAndLiveBalance(t *testing.T) {
+	now := time.Now()
+	s := &server{rooms: map[string]*draw{}, listeners: map[string]map[chan event]viewer{}, now: func() time.Time { return now }}
+	setup := command{Title: "Gifts", Name: "Host", Total: 3, Prizes: []prize{{"Card", 3}}, Rule: rule{Unit: "minute", Every: 10, GiftLimit: 1}}
+	created := call(t, s.entry(true), "192.0.2.1", nil, setup)
+	lobby := unpack[board](t, created, 200)
+	if lobby.Balance.Remaining != 5 || lobby.Balance.RefillEveryMS != 600000 {
+		t.Fatal(lobby.Balance)
+	}
+	s.rooms[lobby.Code].Boxes[1].Prize = ""
+	host := created.Result().Cookies()[0]
+	guest := call(t, s.entry(false), "192.0.2.1", nil, command{Code: lobby.Code, Name: "Guest"}).Result().Cookies()[0]
+	other := call(t, s.entry(false), "192.0.2.2", nil, command{Code: lobby.Code, Name: "Other"}).Result().Cookies()[0]
+	shared, unrelated := make(chan event, 2), make(chan event, 2)
+	s.listeners[lobby.Code] = map[chan event]viewer{
+		shared:    {name: "Guest", ip: digest(s.rooms[lobby.Code].Secret, "ip:192.0.2.1")},
+		unrelated: {name: "Other", ip: digest(s.rooms[lobby.Code].Secret, "ip:192.0.2.2")},
+	}
+	open := func(cookie *http.Cookie, ip string, n int) *httptest.ResponseRecorder {
+		return call(t, s.open, ip, cookie, command{Code: lobby.Code, Number: n, Request: fmt.Sprintf("%064x", n)})
+	}
+	first := unpack[claimResult](t, open(host, "192.0.2.1", 1), 200)
+	if first.Balance.Remaining != 4 || first.Balance.GiftsWon != 1 || first.Balance.NextRefillMS-now.UnixMilli() != 600000 {
+		t.Fatal(first)
+	}
+	if update := <-shared; update.BalanceUpdate == nil || *update.BalanceUpdate != first.Balance {
+		t.Fatal(update)
+	}
+	if update := <-unrelated; update.BalanceUpdate != nil {
+		t.Fatal(update)
+	}
+	for _, attempt := range []struct {
+		cookie *http.Cookie
+		ip     string
+	}{{host, "192.0.2.2"}, {guest, "192.0.2.1"}} {
+		problem := unpack[apiError](t, open(attempt.cookie, attempt.ip, 2), 409)
+		if problem.Code != "gift_limit" || problem.Balance.Remaining != 4 {
+			t.Fatal(problem)
+		}
+	}
+	unpack[claimResult](t, open(other, "192.0.2.2", 2), 200)
 }

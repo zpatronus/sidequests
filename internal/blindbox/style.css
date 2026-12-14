@@ -51,6 +51,8 @@ fieldset p { margin-top:9px }
 .room-actions { flex-shrink:0 }
 .room-actions a { padding:8px }
 .board-bar { border-top:1px solid #808267; padding:13px 0 9px }
+.token-summary { display:flex; flex-wrap:wrap; gap:4px 18px; margin:2px 0 12px; padding:8px 10px; background:#242c21; border:1px solid #4e5944; color:var(--muted); font-size:.85rem }
+.token-summary strong { color:var(--accent); font-variant-numeric:tabular-nums }
 #remaining { color:var(--accent); margin-right:12px }
 .board-legend { gap:8px 18px; padding-bottom:12px; color:var(--muted); font-size:.82rem }
 .board-legend span { display:inline-flex; gap:6px; align-items:center }

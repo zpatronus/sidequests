@@ -49,10 +49,11 @@ type prize struct {
 }
 
 type rule struct {
-	Unit     string
-	Count    int `json:",omitempty"` // successful openings per unit on older draws
-	Every    int `json:",omitempty"` // one refill per this many units
-	Capacity int `json:",omitempty"`
+	Unit      string
+	Count     int `json:",omitempty"` // successful openings per unit on older draws
+	Every     int `json:",omitempty"` // one refill per this many units
+	Capacity  int `json:",omitempty"`
+	GiftLimit int `json:",omitempty"`
 }
 
 func (r rule) interval() time.Duration {
@@ -84,7 +85,7 @@ func (r rule) refillInterval() time.Duration {
 }
 
 func (r rule) valid() bool {
-	if r.Capacity < 0 || r.Capacity > maxCapacity {
+	if r.Capacity < 0 || r.Capacity > maxCapacity || r.GiftLimit < 0 || r.GiftLimit > maxBoxes {
 		return false
 	}
 	switch r.Unit {
@@ -136,18 +137,25 @@ type board struct {
 	Total, Opened           int
 	Closed                  bool
 	Boxes                   []publicBox
+	Balance                 tokenBalance
 }
 
 type event struct {
-	Box     publicBox
-	Opened  int
-	Closed  bool
-	Expired bool
+	Box           publicBox
+	Opened        int
+	Closed        bool
+	Expired       bool
+	BalanceUpdate *tokenBalance `json:"Balance,omitempty"`
 }
 
 type tokenBalance struct {
-	Remaining int
-	Capacity  int
+	Remaining     int
+	Capacity      int
+	GiftsWon      int
+	Opened        int
+	AsOfMS        int64
+	NextRefillMS  int64
+	RefillEveryMS int64
 }
 
 type claimResult struct {
@@ -168,17 +176,19 @@ type apiError struct {
 	Balance       *tokenBalance `json:",omitempty"`
 }
 
+type viewer struct{ name, ip string }
+
 type server struct {
 	mu              sync.Mutex
 	db              *roomdb.Store
 	rooms           map[string]*draw
-	listeners       map[string]map[chan event]struct{}
+	listeners       map[string]map[chan event]viewer
 	trustCloudflare bool
 	now             func() time.Time
 }
 
 func Handler(ctx context.Context, db *roomdb.Store, trustCloudflare bool) http.Handler {
-	s := &server{db: db, rooms: make(map[string]*draw), listeners: make(map[string]map[chan event]struct{}), trustCloudflare: trustCloudflare, now: time.Now}
+	s := &server{db: db, rooms: make(map[string]*draw), listeners: make(map[string]map[chan event]viewer), trustCloudflare: trustCloudflare, now: time.Now}
 	if ctx.Done() != nil {
 		go s.maintain(ctx)
 	}
@@ -521,7 +531,7 @@ func (s *server) entry(create bool) http.HandlerFunc {
 			name = c.Name
 		}
 		setBrowserCookie(w, r, token)
-		jsonResponse(w, 200, d.board(c.Code, name))
+		jsonResponse(w, 200, d.board(c.Code, name, s.openingIP(r, d), now))
 	}
 }
 
@@ -549,7 +559,7 @@ func (d *draw) prizesExhausted() bool {
 	return true
 }
 
-func (d *draw) board(code, name string) board {
+func (d *draw) board(code, name, ip string, now time.Time) board {
 	items := make([]publicBox, 0, d.Opened)
 	for i, b := range d.Boxes {
 		if b.Open != nil {
@@ -558,16 +568,21 @@ func (d *draw) board(code, name string) board {
 	}
 	rule := d.Rule
 	rule.Capacity = rule.capacity()
-	return board{Code: code, Title: d.Title, Owner: d.Owner, You: name, Ends: d.Ends, Rule: rule, Total: len(d.Boxes), Opened: d.Opened, Closed: d.prizesExhausted(), Boxes: items}
+	balance, _ := d.tokens(name, ip, now)
+	return board{Code: code, Title: d.Title, Owner: d.Owner, You: name, Ends: d.Ends, Rule: rule, Total: len(d.Boxes), Opened: d.Opened, Closed: d.prizesExhausted(), Boxes: items, Balance: balance}
 }
 
 // History is the durable record of token usage. Replay it for the same
 // browser OR IP, counting an opening that matches both only once.
 func (d *draw) tokens(name, ip string, now time.Time) (tokenBalance, time.Duration) {
 	times := make([]time.Time, 0)
+	gifts := 0
 	for _, b := range d.Boxes {
 		if b.Open != nil && (b.Open.By == name || ip != "" && b.Open.IP == ip) {
 			times = append(times, b.Open.At)
+			if b.Prize != "" {
+				gifts++
+			}
 		}
 	}
 	slices.SortFunc(times, func(a, b time.Time) int { return a.Compare(b) })
@@ -598,7 +613,19 @@ func (d *draw) tokens(name, ip string, now time.Time) (tokenBalance, time.Durati
 	if remaining == 0 && !next.IsZero() {
 		wait = max(0, next.Sub(now))
 	}
-	return tokenBalance{Remaining: remaining, Capacity: capacity}, wait
+	balance := tokenBalance{Remaining: remaining, Capacity: capacity, GiftsWon: gifts, Opened: d.Opened, AsOfMS: now.UnixMilli(), RefillEveryMS: interval.Milliseconds()}
+	if !next.IsZero() {
+		balance.NextRefillMS = next.UnixMilli()
+	}
+	return balance, wait
+}
+
+func (s *server) openingIP(r *http.Request, d *draw) string {
+	ip := s.clientIP(r)
+	if ip == "" {
+		return ""
+	}
+	return digest(d.Secret, "ip:"+ip)
 }
 
 func (s *server) open(w http.ResponseWriter, r *http.Request) {
@@ -643,13 +670,10 @@ func (s *server) open(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "closed", "奖品已全部开出", 0)
 		return
 	}
-	ip := s.clientIP(r)
+	ip := s.openingIP(r, d)
 	if ip == "" && b.Open == nil {
 		fail(w, 503, "client_ip", "暂时无法验证连接，请重试", 0)
 		return
-	}
-	if ip != "" {
-		ip = digest(d.Secret, "ip:"+ip)
 	}
 	balance, wait := d.tokens(name, ip, now)
 	if replay {
@@ -658,6 +682,10 @@ func (s *server) open(w http.ResponseWriter, r *http.Request) {
 	}
 	if b.Open != nil {
 		writeAPIError(w, 409, apiError{Code: "taken", Message: "这个盒子被抢先打开了", Balance: &balance}, 0)
+		return
+	}
+	if d.Rule.GiftLimit > 0 && balance.GiftsWon >= d.Rule.GiftLimit {
+		writeAPIError(w, 409, apiError{Code: "gift_limit", Message: "已达到本场获奖上限", Balance: &balance}, 0)
 		return
 	}
 	if balance.Remaining == 0 {
@@ -683,15 +711,20 @@ func (s *server) open(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	update := event{Box: publicBox{Number: c.Number, By: name, Prize: b.Prize}, Opened: d.Opened, Closed: d.prizesExhausted()}
-	s.broadcast(c.Code, update)
-	balance.Remaining--
+	s.broadcast(c.Code, d, name, ip, now, update)
+	balance, _ = d.tokens(name, ip, now)
 	jsonResponse(w, 200, claimResult{event: update, Balance: balance})
 }
 
-func (s *server) broadcast(code string, update event) {
-	for ch := range s.listeners[code] {
+func (s *server) broadcast(code string, d *draw, opener, ip string, now time.Time, update event) {
+	for ch, visitor := range s.listeners[code] {
+		message := update
+		if visitor.name == opener || visitor.ip != "" && visitor.ip == ip {
+			balance, _ := d.tokens(visitor.name, visitor.ip, now)
+			message.BalanceUpdate = &balance
+		}
 		select {
-		case ch <- update:
+		case ch <- message:
 		default:
 			// Force a slow client to reconnect for a fresh snapshot.
 			close(ch)
@@ -726,12 +759,13 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "join", "请先加入盲盒", 0)
 		return
 	}
-	snapshot := d.board(code, name)
+	ip := s.openingIP(r, d)
+	snapshot := d.board(code, name, ip, now)
 	ch := make(chan event, 32)
 	if s.listeners[code] == nil {
-		s.listeners[code] = make(map[chan event]struct{})
+		s.listeners[code] = make(map[chan event]viewer)
 	}
-	s.listeners[code][ch] = struct{}{}
+	s.listeners[code][ch] = viewer{name: name, ip: ip}
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()

@@ -42,6 +42,7 @@
         <div class="fields">
           <label>补充频率<select id="unit"><option value="once">整场不补充</option><option value="day">每 24 小时补 1 次</option><option value="hour">每隔几小时补 1 次</option><option value="minute">每隔几分钟补 1 次</option><option value="second">每隔几秒补 1 次</option></select></label>
           <label>次数上限<input id="capacity" type="number" min="1" max="10" value="5" required></label>
+          <label>每位玩家获奖上限<input id="gift-limit" type="number" min="0" max="1000" value="0" required><small>0 表示不限</small></label>
           <label id="interval-field" hidden><span id="interval-label">间隔（秒）</span><input id="interval" type="number" min="1" value="1" required></label>
         </div>
         <p class="hint">开局时次数已满，每成功开一盒扣 1 次。盲盒创建七天后删除。</p>
@@ -58,6 +59,11 @@
   <div class="board-bar">
     <div><strong id="remaining"></strong><span id="identity" class="hint"></span></div>
     <span id="connection" class="hint" role="status">正在连接</span>
+  </div>
+  <div id="token-summary" class="token-summary">
+    <strong id="token-count"></strong>
+    <span id="token-refill"></span>
+    <span id="gift-progress" hidden></span>
   </div>
   <div class="board-legend">
     <span><i class="icon sealed" aria-hidden="true"></i>未开启</span>
