@@ -71,6 +71,11 @@ summary{cursor:pointer;font-size:12px;font-weight:650}
 .notes textarea{width:100%;height:clamp(220px,32vh,340px);min-height:140px;line-height:1.6;resize:vertical;padding:9px;border:1px solid var(--line);background:var(--soft)}
 .assumptions ul{margin:4px 0 0;padding-left:18px;color:var(--muted)}
 .comparison{margin-top:16px}
+#comparison-offers{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+#comparison-offers button{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left}
+#comparison-offers button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+#comparison-offers button[aria-pressed=false]{color:var(--muted);text-decoration:line-through}
+.comparison-empty{padding:12px 0;color:var(--muted)}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line)}
 thead th{background:var(--soft)}
@@ -163,7 +168,8 @@ dialog::backdrop{background:#0009}
 #table .metric-column{width:clamp(3.75rem,19%,11rem)}
 #table th,#table td{padding-inline:clamp(2px,1vw,9px)}
 #table td,#table thead th{overflow-wrap:anywhere}
-#table thead th{white-space:normal;vertical-align:top}
+#table thead{position:sticky;top:0;z-index:1}
+#table thead th{white-space:normal;vertical-align:top;box-shadow:inset 0 -1px var(--line)}
 #table .comparison-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #table .comparison-unit{white-space:nowrap}
 .row-chart{position:fixed;z-index:20;pointer-events:none;width:min(440px,calc(100vw - 20px));max-height:calc(100vh - 20px);overflow:hidden;padding:16px;background:var(--paper);border:1px solid var(--line);box-shadow:0 8px 24px #0003}

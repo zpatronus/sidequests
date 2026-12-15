@@ -42,7 +42,19 @@ let unit='万元', selectedMetric='';
 let latestQuote=null, quoteRequest=null, quoteFailed=false;
 let sessionStorage;
 try{sessionStorage=window.sessionStorage;}catch{ /* Storage can be restricted. */ }
-const currencyPrefs=currencySession(sessionStorage,readOnly?'share:'+shareID:'editor');
+const sessionScope=readOnly?'share:'+shareID:'editor';
+const currencyPrefs=currencySession(sessionStorage,sessionScope);
+const comparisonKey='offer-call-hidden-comparison:'+sessionScope;
+const hiddenComparisonOffers=new Set();
+try {
+  const hidden=JSON.parse(sessionStorage?.getItem(comparisonKey)??'[]');
+  if(Array.isArray(hidden))for(const id of hidden)if(typeof id==='string')hiddenComparisonOffers.add(id);
+}catch{ /* Use the in-memory preference if browser storage is unavailable. */ }
+const comparisonOffers=()=>offers.filter(offer=>!hiddenComparisonOffers.has(offer.id));
+function rememberComparisonOffers() {
+  try{sessionStorage?.setItem(comparisonKey,JSON.stringify([...hiddenComparisonOffers]));}
+  catch{ /* Use the in-memory preference if browser storage is unavailable. */ }
+}
 const offerKey=()=> 'offer:'+active;
 const offerQuote=()=>currencyPrefs.isUSD(offerKey())?latestQuote:null;
 const tableQuote=()=>currencyPrefs.isUSD('table')?latestQuote:null;
@@ -204,7 +216,8 @@ const comparisonScenarios=[
 const comparisonAmounts=[
   ['cash','税前现金'],['net','税后到手'],['remaining','税后扣生活成本'],
 ];
-function comparisonTable() {
+function comparisonTable(offers) {
+  if(!offers.length)return '<p class="comparison-empty">选择上方的 Offer，在这里查看对比。</p>';
   const columnCount=offers.length+2;
   const headers='<thead><tr><th scope="col">情景<small class="comparison-unit">单位 '+amountUnit(unit,tableQuote())+'</small></th><th scope="col">指标</th>'+
     offers.map(o=>'<th scope="col">'+esc(name(o))+roleLine(o)+'<small>'+esc([o.city,o.status].filter(Boolean).join(' · '))+'</small></th>').join('')+'</tr></thead>';
@@ -240,11 +253,12 @@ function renderComparisonChart(heading,cells){
   const zero=-min/range*100;
   const mode=heading.dataset.chartUnit;
   const costs=heading.dataset.chartCost==='true';
+  const visible=comparisonOffers();
   const series=values.map((value,index)=>{
     const offset=((Math.min(0,value??0)-min)/range)*100;
     const width=Math.abs(value??0)/range*100;
     const tone=costs?'cost':value<0?'negative':'positive';
-    return '<li><div class="row-chart-label"><span>'+esc(name(offers[index]))+'</span><b>'+
+    return '<li><div class="row-chart-label"><span>'+esc(name(visible[index]))+'</span><b>'+
       comparisonNumber(value,mode)+(value===null?'':' '+mode)+'</b></div><div class="row-chart-track" style="--zero:'+zero+'%">'+
       (value===null?'':'<span class="row-chart-bar '+tone+'" style="left:'+offset+'%;width:'+width+'%"></span>')+
       '</div></li>';
@@ -271,6 +285,26 @@ $('table').addEventListener('pointermove',event=>{
 $('table').addEventListener('pointerleave',hideComparisonChart);
 window.addEventListener('scroll',hideComparisonChart,{passive:true});
 window.addEventListener('resize',hideComparisonChart);
+
+function renderComparisonTable() {
+  hideComparisonChart();
+  $('table').innerHTML=comparisonTable(comparisonOffers());
+}
+function renderComparisonToggles() {
+  $('comparison-offers').innerHTML=offers.map((offer,index)=>
+    '<button type="button" data-index="'+index+'" aria-pressed="'+!hiddenComparisonOffers.has(offer.id)+'" aria-controls="table">'+
+    esc(name(offer))+roleLine(offer)+'</button>').join('');
+}
+$('comparison-offers').addEventListener('click',event=>{
+  const button=event.target.closest('button[data-index]');
+  if(!button)return;
+  const {id}=offers[Number(button.dataset.index)];
+  const show=hiddenComparisonOffers.delete(id);
+  if(!show)hiddenComparisonOffers.add(id);
+  rememberComparisonOffers();
+  button.setAttribute('aria-pressed',String(show));
+  renderComparisonTable();
+});
 
 function renderResults() {
   if((offers.some(isUSOffer)||currencyPrefs.isUSD(offerKey())||currencyPrefs.isUSD('table'))&&
@@ -345,8 +379,8 @@ function renderResults() {
       ? (r.usTax?.sources?.length?'<p>'+r.usTax.sources.map((source,index)=>'<a href="'+esc(source)+'" target="_blank" rel="noopener">州或地方来源 '+(index+1)+'</a>').join(' · ')+'</p>':'')
       : '<p>个人社保 '+fmt(r.social)+' · 公司社保 '+fmt(r.companySocial)+' · '+((p?.medical||p?.unemployment)?'养老 / 医保 / 失业月基数 '+[r.socialBase,r.medicalBase,r.unemploymentBase].map(v=>fmt(v,'元')).join(' / '):'社保月基数 '+fmt(r.socialBase,'元'))+'</p><p><a href="settings.html">查看城市政策与缴费设置</a></p>')+
     '<ul>'+r.assumptions.map(a=>'<li>'+esc(a)+'</li>').join('')+'</ul></details>';
-  hideComparisonChart();
-  $('table').innerHTML=comparisonTable();
+  renderComparisonToggles();
+  renderComparisonTable();
 }
 function full() {renderTabs();renderFields();renderResults();}
 function refreshCityDefaults() {
@@ -621,6 +655,7 @@ deleteNext.onclick=()=>{
   }
   const index=offers.findIndex(o=>o.id===pendingDelete);
   if(index<0){deleteDialog.close();return;}
+  if(hiddenComparisonOffers.delete(offers[index].id))rememberComparisonOffers();
   offers.splice(index,1);
   if(!offers.length){
     const id=globalThis.crypto.randomUUID?.()??String(Date.now());
@@ -731,6 +766,10 @@ $('file').onchange=async e=>{
     const imported=planOfferImport(offers,incoming,mode);
     writeOffers(imported.offers);
     offers=imported.offers;
+    if(mode==='replace'){
+      hiddenComparisonOffers.clear();
+      rememberComparisonOffers();
+    }
     active=imported.active;
     selectedMetric='';
     try {writeSetting('active',active);} catch { /* Offer records were saved above. */ }
