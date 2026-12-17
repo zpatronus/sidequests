@@ -22,8 +22,10 @@ import (
 var assets embed.FS
 
 const (
-	saves   = "sidequests_offer_call_saves"
-	maxSave = 4 << 20
+	saves           = "sidequests_offer_call_saves"
+	maxSave         = 256 << 10
+	saveRetention   = 30 * 24 * time.Hour
+	cleanupInterval = 2 * time.Hour
 )
 
 var (
@@ -37,18 +39,21 @@ type store struct {
 	client *http.Client
 }
 
-func Handler(projectURL, key string) http.Handler {
-	return newHandler(projectURL, key, &http.Client{
+func Handler(ctx context.Context, projectURL, key string) http.Handler {
+	return newHandler(ctx, projectURL, key, &http.Client{
 		Timeout:       10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	})
 }
 
-func newHandler(projectURL, key string, client *http.Client) http.Handler {
+func newHandler(ctx context.Context, projectURL, key string, client *http.Client) http.Handler {
 	db := store{base: strings.TrimRight(projectURL, "/") + "/rest/v1/", key: key, client: client}
 	u, err := url.Parse(projectURL)
 	configured := err == nil && u.Host != "" && u.Scheme == "https" &&
 		u.User == nil && u.RawQuery == "" && u.Fragment == "" && (u.Path == "" || u.Path == "/") && key != ""
+	if configured && ctx.Done() != nil {
+		go db.cleanExpiredSaves(ctx)
+	}
 	mux := http.NewServeMux()
 	api := http.NewServeMux()
 	api.HandleFunc("PUT /api/save", db.save)
@@ -81,6 +86,30 @@ func newHandler(projectURL, key string, client *http.Client) http.Handler {
 	})
 }
 
+func (db store) cleanExpiredSaves(ctx context.Context) {
+	ticker := time.NewTicker(cleanupInterval)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		if err := db.deleteExpiredSaves(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			log.Printf("offer-call cleanup: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (db store) deleteExpiredSaves(ctx context.Context, now time.Time) error {
+	cutoff := now.Add(-saveRetention).UTC().Format(time.RFC3339Nano)
+	query := url.Values{
+		"updated_at": {"lt." + cutoff},
+		"or":         {"(last_shared_at.is.null,last_shared_at.lt." + cutoff + ")"},
+	}
+	return db.request(ctx, http.MethodDelete, saves, query, nil, "return=minimal", nil)
+}
+
 func (db store) request(ctx context.Context, method, table string, query url.Values, data any, prefer string, result any) error {
 	var body io.Reader
 	if data != nil {
@@ -100,6 +129,8 @@ func (db store) request(ctx context.Context, method, table string, query url.Val
 	}
 	if data != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if prefer != "" {
 		req.Header.Set("Prefer", prefer)
 	}
 	resp, err := db.client.Do(req)
@@ -133,7 +164,7 @@ func (db store) save(w http.ResponseWriter, r *http.Request) {
 	}
 	payload, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSave))
 	if err != nil {
-		http.Error(w, "Could not read save (limit 4 MiB)", http.StatusRequestEntityTooLarge)
+		http.Error(w, fmt.Sprintf("Could not read save (limit %d KiB)", maxSave>>10), http.StatusRequestEntityTooLarge)
 		return
 	}
 	var shape struct {
@@ -180,7 +211,10 @@ func (db store) readShare(w http.ResponseWriter, r *http.Request) {
 		Save json.RawMessage `json:"save"`
 	}
 	query := url.Values{"uuid": {"eq." + id}, "select": {"save"}}
-	err := db.request(r.Context(), http.MethodGet, saves, query, nil, "", &rows)
+	// The same update that records the visit returns the snapshot, so cleanup
+	// cannot remove the save between the read and the visit update.
+	err := db.request(r.Context(), http.MethodPatch, saves, query,
+		map[string]time.Time{"last_shared_at": time.Now().UTC()}, "return=representation", &rows)
 	if err != nil {
 		storageError(w, err)
 		return

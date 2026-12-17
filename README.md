@@ -83,13 +83,13 @@ The Chinese adaptation in `internal/secrethitler/` is licensed under **CC BY-NC-
 
 ## Offer Call cloud saves and sharing
 
-1. Run [the Offer Call SQL migration](internal/offercall/schema.sql) in the Supabase SQL Editor. It creates one table, `public.sidequests_offer_call_saves`, with a browser hash primary key, a unique share UUID, a JSONB save, and an automatically maintained `updated_at` timestamp. The SQL scopes all grants and revokes to that table.
+1. Run [the Offer Call SQL migration](internal/offercall/schema.sql) in the Supabase SQL Editor. It creates one table, `public.sidequests_offer_call_saves`, with a browser hash primary key, a unique share UUID, a JSONB save, and timestamps for the last update and share visit. Apply the SQL before deploying the retention change. Existing rows get current timestamps when share-visit tracking is first added. The SQL scopes all grants and revokes to that table.
 2. Set `OFFER_CALL_SUPABASE_URL` to your Supabase Project URL and `OFFER_CALL_SUPABASE_SECRET_KEY` to a server-side secret API key in the Sidequests service environment. Supabase's legacy service role key also works. The project Data API must be enabled and expose the `public` schema.
 3. Visit `/offer-call/`. Changes are stored locally and uploaded after two seconds without another edit. If you leave before sync completes, reopening Offer Call resumes any pending upload. Offer Call also works locally when cloud storage is unconfigured.
 
 The editor uses a private random credential stored in browser local storage for this origin. Clearing site data or switching browser profiles creates a new editor identity. To bring existing Offer Desk data from a different origin, export and import the JSON backup.
 
-The share button saves the current workspace and returns a stable, separate UUID link. Anyone with the link can see all offers, notes, and subsequent synced edits when they open or reload the page. The share link has read access only.
+The share button saves the current workspace and returns a stable, separate UUID link. Anyone with the link can see all offers, notes, and subsequent synced edits when they open or reload the page. The share link has read access only. The server checks at startup and every two hours for saves with neither an update nor a share visit in the last 30 days and removes those rows from Supabase.
 
 Offer Call payroll presets adapt the [city-salary payroll reference](https://github.com/weante/city-salary/tree/2f1be4ff07c36206430d4d02035e30f7c1bf21c1) under the [MIT license](internal/offercall/web/data/city-payroll-LICENSE.txt). City settings link to the source records and mark provisional values.
 

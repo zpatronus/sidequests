@@ -2,12 +2,14 @@ package offercall
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 type testTransport func(http.ResponseWriter, *http.Request)
@@ -44,18 +46,23 @@ func TestShareReadsLatestSaveWithoutOwnerCredential(t *testing.T) {
 			snapshot = row.Save
 			w.WriteHeader(http.StatusCreated)
 		case "GET /rest/v1/" + saves:
-			if r.URL.Query().Get("uuid") == "eq."+uuid {
-				w.Write([]byte(`[{"save":` + string(snapshot) + `}]`))
-			} else {
-				w.Write([]byte(`[{"uuid":"` + uuid + `"}]`))
+			w.Write([]byte(`[{"uuid":"` + uuid + `"}]`))
+		case "PATCH /rest/v1/" + saves:
+			if r.URL.Query().Get("uuid") != "eq."+uuid || r.URL.Query().Get("select") != "save" || r.Header.Get("Prefer") != "return=representation" {
+				t.Error("share visit must update and return just the requested save")
 			}
+			var visit map[string]time.Time
+			if err := json.NewDecoder(r.Body).Decode(&visit); err != nil || len(visit) != 1 || visit["last_shared_at"].IsZero() {
+				t.Errorf("expected a share visit timestamp: %v", err)
+			}
+			w.Write([]byte(`[{"save":` + string(snapshot) + `}]`))
 		default:
 			t.Errorf("unexpected Supabase request: %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
 		}
 	})
 
-	handler := newHandler("https://supabase.test", "sb_secret_test", &http.Client{Transport: supabase})
+	handler := newHandler(context.Background(), "https://supabase.test", "sb_secret_test", &http.Client{Transport: supabase})
 	request := func(method, path, credential string, body io.Reader, status int) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, path, body)
@@ -86,5 +93,23 @@ func TestShareReadsLatestSaveWithoutOwnerCredential(t *testing.T) {
 	read := request("GET", "/api/share/"+uuid, "", nil, http.StatusOK)
 	if !bytes.Equal(bytes.TrimSpace(read.Body.Bytes()), []byte(latest)) || read.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("unexpected share data or caching headers: %s %v", read.Body, read.Header())
+	}
+}
+
+func TestDeleteExpiredSavesRequiresStaleUpdateAndShareVisit(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	client := &http.Client{Transport: testTransport(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		if r.Method != http.MethodDelete || r.URL.Path != "/rest/v1/"+saves ||
+			query.Get("updated_at") != "lt.2026-11-16T12:00:00Z" ||
+			query.Get("or") != "(last_shared_at.is.null,last_shared_at.lt.2026-11-16T12:00:00Z)" ||
+			r.Header.Get("Prefer") != "return=minimal" {
+			t.Errorf("unexpected cleanup request: %s %s", r.Method, r.URL)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})}
+	db := store{base: "https://supabase.test/rest/v1/", key: "test", client: client}
+	if err := db.deleteExpiredSaves(context.Background(), now); err != nil {
+		t.Fatal(err)
 	}
 }
