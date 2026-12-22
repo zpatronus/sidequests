@@ -35,7 +35,11 @@ if(readOnly){
 }
 let offers=readOnly?sharedOffers:loadOffers();
 let cityCosts=cityCostDefaults(readOnly?snapshot.cityCosts??{}:undefined);
-const cloud=readOnly?null:startCloud(text=>{$('saved').textContent=text;});
+function showSyncStatus(text) {
+  $('saved').hidden=false;
+  $('saved').textContent=text;
+}
+let cloud=readOnly?null:startCloud(showSyncStatus);
 let active=offers.some(o=>o.id===readSetting('active'))?readSetting('active'):offers[0].id;
 const scenario='target';
 let unit='万元', selectedMetric='';
@@ -661,6 +665,7 @@ saveSelected.onclick=()=>{
     $('save-error').textContent=error instanceof RangeError?'保存后不能超过 100 份 Offer，请减少选择。':'无法保存，请检查本机记录和浏览器存储空间。';
     return;
   }
+  cloud??=startCloud(showSyncStatus);
   $('save-dialog').close();
   $('saved-title').textContent='已保存 '+selected.length+' 份 Offer 到本机';
   $('saved-dialog').showModal();
