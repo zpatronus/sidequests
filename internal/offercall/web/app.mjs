@@ -5,7 +5,7 @@ import {readShare,startCloud} from './cloud.mjs';
 import {chooseImportMode,confirmReset} from './dialogs.mjs';
 import {hasMoneyUnit,invalidNumber} from './numbers.mjs';
 import {amount,calculate,decode,defaults,encode,minutesOfDay,numeric,policyFor,prefillNumbers,scenarios} from './model.mjs';
-import {applyCityCosts,cityCostChanges,cityCostDefaults,cityCostFields,cityName,loadOffers,planOfferImport,readOfferImport,readSetting,writeOffers,writeSetting} from './storage.mjs';
+import {appendSharedOffers,applyCityCosts,cityCostChanges,cityCostDefaults,cityCostFields,cityName,loadOffers,planOfferImport,readOfferImport,readSetting,writeOffers,writeSetting} from './storage.mjs';
 import {YEAR} from './policy.mjs';
 import {csvCell,reportMarkdown,reportRows as rows,hourlyFields} from './report.mjs';
 
@@ -624,6 +624,48 @@ tabBar.addEventListener('keydown',event=>{
   event.preventDefault();
   reorderOffer(offers[index].id,neighbor.id,after);
 });
+$('duplicate-offer').onclick=()=>{
+  if(readOnly)return;
+  const copy=structuredClone(current());
+  copy.company=name(copy)+'（副本）';
+  copy.id=globalThis.crypto.randomUUID?.()??String(Date.now());
+  offers.splice(offers.indexOf(current())+1,0,copy);
+  active=copy.id;
+  selectedMetric='';
+  save();
+  full();
+};
+
+const saveList=$('save-list');
+const saveSelected=$('save-selected');
+$('save-shared').onclick=()=>{
+  if(!readOnly)return;
+  saveList.innerHTML=offers.map((offer,index)=>{
+    const details=[name(offer),offer.role,offer.level,offer.city].filter(Boolean).join(' · ');
+    return '<label><input type="checkbox" value="'+index+'">'+(index+1)+'. '+esc(details)+'</label>';
+  }).join('');
+  $('save-error').textContent='';
+  saveSelected.disabled=true;
+  $('save-dialog').showModal();
+};
+saveList.onchange=()=>{
+  saveSelected.disabled=!saveList.querySelector(':checked');
+  $('save-error').textContent='';
+};
+saveSelected.onclick=()=>{
+  const selected=[...saveList.querySelectorAll(':checked')].map(input=>offers[Number(input.value)]);
+  if(!readOnly||!selected.length)return;
+  try {
+    appendSharedOffers(selected);
+  } catch(error) {
+    $('save-error').textContent=error instanceof RangeError?'保存后不能超过 100 份 Offer，请减少选择。':'无法保存，请检查本机记录和浏览器存储空间。';
+    return;
+  }
+  $('save-dialog').close();
+  $('saved-title').textContent='已保存 '+selected.length+' 份 Offer 到本机';
+  $('saved-dialog').showModal();
+};
+
 const deleteDialog=$('delete-dialog');
 const deleteNext=$('delete-next');
 let pendingDelete=null;
@@ -795,6 +837,12 @@ $('work-time-options').innerHTML=Array.from({length:96},(_,index)=>{
   return '<option value="'+hours+':'+minutes+'"></option>';
 }).join('');
 renderYears();full();
+window.addEventListener('storage',event=>{
+  if(readOnly||event.key!=='offer-desk-v1'||!event.newValue)return;
+  offers=loadOffers();
+  if(!current())active=offers[0].id;
+  full();
+});
 window.addEventListener('pageshow',event=>{
   if(!event.persisted)return;
   if(readOnly){location.reload();return;}

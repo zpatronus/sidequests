@@ -24,6 +24,18 @@ export function loadOffers() {
     return decode(localStorage.getItem(key));
   }catch{return [prefillNumbers({...defaults,id:'starter-offer'})];}
 }
+export function appendSharedOffers(selected) {
+  const raw=localStorage.getItem(key);
+  const local=raw===null?[]:decode(raw);
+  const imported=planOfferImport(local,selected,'append');
+  try {
+    writeOffers(imported.offers);
+  } catch(error) {
+    // The pending sync flag can fail after the records were written.
+    if(localStorage.getItem(key)!==encode(imported.offers))throw error;
+  }
+  try {writeSetting('active',imported.active);} catch { /* The copies are already saved. */ }
+}
 export function writeOffers(offers) {
   const data=encode(offers);
   if(localStorage.getItem(key)===data)return;
@@ -69,7 +81,7 @@ export function applyCityCosts(offer,costs) {
 export function planOfferImport(current,incoming,mode) {
   if(mode==='replace')return {offers:incoming,active:incoming[0].id};
   if(mode!=='append')throw new Error('请选择追加或替换。');
-  if(current.length+incoming.length>MAX_IMPORT_OFFERS)throw new Error('追加后不能超过 100 份 Offer。可选择替换或导入较小的备份。');
+  if(current.length+incoming.length>MAX_IMPORT_OFFERS)throw new RangeError('追加后不能超过 100 份 Offer。可选择替换或导入较小的备份。');
   const occupied=new Set(current.map(offer=>offer.id));
   const reserved=new Set([...occupied,...incoming.map(offer=>offer.id)]);
   const appended=incoming.map(offer=>{
