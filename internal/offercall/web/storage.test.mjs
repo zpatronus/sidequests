@@ -37,7 +37,7 @@ test('新城市预设不覆盖旧备份中的生活成本',async()=>{
   const text=JSON.stringify({version:2,offers:[saved]});
   const [restored]=await readOfferImport({size:text.length,text:async()=>text});
   const costs=cityCostDefaults({});
-  assert.deepEqual(applyCityCosts(restored,costs),saved);
+  assert.deepEqual(applyCityCosts(restored,costs),{...saved,firstYearLeave:'0',secondYearLeave:'0'});
   assert.equal(applyCityCosts({...restored,rent:''},costs).rent,'3100');
 });
 
@@ -73,7 +73,7 @@ test('导入拒绝过大文件、过多记录和无效记录',async()=>{
   const existing=batch.slice(0,100);
   assert.throws(()=>planOfferImport(existing,batch.slice(100),'append'),/100/);
   assert.equal(existing.length,100);
-  assert.deepEqual(await readOfferImport(new Blob([JSON.stringify({version:2,offers:existing})])),existing);
+  assert.deepEqual(await readOfferImport(new Blob([JSON.stringify({version:2,offers:existing})])),existing.map(o=>({...o,firstYearLeave:'0',secondYearLeave:'0'})));
 });
 
 test('新浏览器从空白 Offer 开始，已有本地记录照常读取',async()=>{
@@ -89,7 +89,18 @@ test('新浏览器从空白 Offer 开始，已有本地记录照常读取',async
     assert.equal(starter[0].base,'0');
     globalThis.localStorage.getItem=()=>encode(saved);
     assert.deepEqual(loadOffers(),saved);
-    globalThis.localStorage.getItem=()=>JSON.stringify({version:1,offers:saved});
-    assert.deepEqual(loadOffers(),starter);
+    const values=new Map([['offer-desk-v1',JSON.stringify({version:1,offers:saved})]]);
+    globalThis.localStorage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
+    assert.deepEqual(loadOffers(),[{...saved[0],firstYearLeave:'0',secondYearLeave:'0'}]);
+    assert.equal(JSON.parse(values.get('offer-desk-v1')).version,3);
+    const pending=values.get('offer-desk-v1-cloud-pending');
+    assert.ok(pending);
+    loadOffers();
+    assert.equal(values.get('offer-desk-v1-cloud-pending'),pending);
+    for(const raw of ['broken',JSON.stringify({version:4,offers:saved})]){
+      values.set('offer-desk-v1',raw);
+      assert.throws(loadOffers);
+      assert.equal(values.get('offer-desk-v1'),raw);
+    }
   }finally{delete globalThis.localStorage;}
 });

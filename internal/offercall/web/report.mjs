@@ -1,9 +1,9 @@
 import {amount,calculate,scenarios} from './model.mjs';
 import {TAX_SOURCE,YEAR} from './policy.mjs';
 
-export const reportRows=[['base','月 Base'],['guaranteed','保证年薪'],['targetPackage','目标年包'],['cash','本情景税前现金'],['subsidy','年度现金补贴'],['extra','额外奖金'],['equity','年度股权估值'],['cashWithEquity','税前现金＋股权估值'],['net','预计税后年收入'],['hourlyCash','税前现金时薪（元/小时）'],['hourlyNet','税后到手时薪（元/小时）'],['companyFund','公司公积金'],['totalFund','公积金总积累'],['rent','年租金'],['costs','年度生活成本'],['remaining','税后剩余现金']];
+export const reportRows=[['base','月 Base'],['guaranteed','保证年薪'],['targetPackage','目标年包'],['cash','本情景税前现金'],['subsidy','年度现金补贴'],['extra','额外奖金'],['equity','年度股权估值'],['cashWithEquity','税前现金＋股权估值'],['net','预计税后年收入'],['hourlyCash','税前现金时薪（元/小时）'],['hourlyNet','税后到手时薪（元/小时）'],['hourlyCashLeave','税前现金时薪（休满年假，元/小时）'],['hourlyNetLeave','税后到手时薪（休满年假，元/小时）'],['companyFund','公司公积金'],['totalFund','公积金总积累'],['rent','年租金'],['costs','年度生活成本'],['remaining','税后剩余现金']];
 
-export const hourlyFields=new Set(['hourlyCash','hourlyNet']);
+export const hourlyFields=new Set(['hourlyCash','hourlyNet','hourlyCashLeave','hourlyNetLeave']);
 export const formatHourly=value=>value===null?'—':value.toLocaleString('zh-CN',{maximumFractionDigits:2})+' 元/小时';
 
 const escape = value => String(value??'').replace(/\r\n?|\n/g,' ').replace(/[\\`*_{}\[\]()<>#+.!|]/g,'\\$&');

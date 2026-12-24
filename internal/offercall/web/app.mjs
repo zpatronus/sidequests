@@ -5,7 +5,7 @@ import {readShare,startCloud} from './cloud.mjs';
 import {chooseImportMode,confirmReset} from './dialogs.mjs';
 import {hasMoneyUnit,invalidNumber} from './numbers.mjs';
 import {amount,calculate,decode,defaults,encode,minutesOfDay,numeric,policyFor,prefillNumbers,scenarios} from './model.mjs';
-import {appendSharedOffers,applyCityCosts,cityCostChanges,cityCostDefaults,cityCostFields,cityName,loadOffers,planOfferImport,readOfferImport,readSetting,writeOffers,writeSetting} from './storage.mjs';
+import {appendSharedOffers,applyCityCosts,cityCostChanges,cityCostDefaults,cityCostFields,cityName,openLocalOffers,planOfferImport,readOfferImport,readSetting,writeOffers,writeSetting} from './storage.mjs';
 import {YEAR} from './policy.mjs';
 import {csvCell,reportMarkdown,reportRows as rows,hourlyFields} from './report.mjs';
 
@@ -20,7 +20,7 @@ if(readOnly){
   $('saved').textContent='正在加载只读页面…';
   try {
     snapshot=await readShare(shareID);
-    sharedOffers=decode(JSON.stringify(snapshot));
+    sharedOffers=decode(snapshot);
   } catch(error) {
     $('saved').textContent=error.message==='404'?'链接无效或已失效':'无法加载只读页面，请稍后重试';
     throw error;
@@ -33,7 +33,7 @@ if(readOnly){
   $('tabs').setAttribute('aria-label','Offer 切换');
   $('app').hidden=false;
 }
-let offers=readOnly?sharedOffers:loadOffers();
+let offers=readOnly?sharedOffers:openLocalOffers();
 let cityCosts=cityCostDefaults(readOnly?snapshot.cityCosts??{}:undefined);
 function showSyncStatus(text) {
   $('saved').hidden=false;
@@ -156,6 +156,7 @@ function renderFields() {
     group('薪资信息',f('base',{placeholder:usdQuote?'如 8000':'如 5.5万'})+f('months',{placeholder:'未知'})+mode+f('sign',{label:'首年签字费',placeholder:'选填'})+specialControl+sharedBonus+(special?'':guarantee+hr))+
     yearFields+
     group('工作时间',f('workStart',{label:'开始时间',type:'time'})+f('workEnd',{label:'结束时间',type:'time'})+f('workDays',{placeholder:'如 5'}))+
+    group('带薪年假',f('firstYearLeave',{placeholder:'0'})+f('secondYearLeave',{placeholder:'0'}))+
     '<div class="china-payroll">'+group('公积金',f('fundRate',{placeholder:fundPlaceholder(o)}))+'</div>'+
     group('生活成本',cityCostFields.map(key=>f(key,{placeholder:cityCostPlaceholder(o,key)})).join(''))+
     '<p class="settings china-payroll"><a href="settings.html">公积金与社保设置</a></p>'+
@@ -206,6 +207,7 @@ function comparisonCells(values, mode, cost) {
 }
 function comparisonMetric(key,label,results,span=1,context='') {
   const mode=hourlyFields.has(key)?'元/小时':unit;
+  if(hourlyFields.has(key))label=label.replace('元/小时',amountUnit(mode,tableQuote()));
   const heading='<th class="comparison-label" scope="row" colspan="'+span+'" data-chart-unit="'+amountUnit(mode,tableQuote())+
     '" data-chart-context="'+esc(context)+'" data-chart-cost="'+(key==='rent'||key==='costs')+'">'+esc(label)+'</th>';
   return heading+comparisonCells(results.map(r=>r[key]),mode,key==='rent'||key==='costs');
@@ -219,6 +221,8 @@ const comparisonScenarios=[
 ];
 const comparisonAmounts=[
   ['cash','税前现金'],['net','税后到手'],['remaining','税后扣生活成本'],
+  ['hourlyNet','税后到手时薪（元/小时）'],
+  ['hourlyNetLeave','税后到手时薪（休满年假，元/小时）'],
 ];
 function comparisonTable(offers) {
   if(!offers.length)return '<p class="comparison-empty">选择上方的 Offer，在这里查看对比。</p>';
@@ -332,6 +336,13 @@ function renderResults() {
     r.fund===null?'公积金':'',
   ].filter(Boolean).join('和');
   const netStatus=r.cash===null?'待补充税前现金收入':missingPayroll?'待补充'+missingPayroll+'缴费参数':'税前现金 '+fmt(r.cash);
+  const hoursLabel=hours=>hours.toLocaleString('zh-CN',{maximumFractionDigits:2})+' 小时/年';
+  const workStatus=r.workHours===null?'待填写有效工作时间':hoursLabel(r.workHours);
+  const leaveStatus=r.workHours===null?workStatus:r.leaveHours===null?'年假须为非负数且少于全年工作日':
+    '休满 '+r.leaveDays+' 天 · '+hoursLabel(r.leaveHours);
+  const workRule=usOffer?'年工作日按每周工作天数 × 52 周估算。':'年工作日按 365 天减去 52 周的休息日和 13 天法定节假日估算。';
+  const hoursRule=workRule+'每日工时含午休。';
+  const leaveRule=r.leaveHours===null?leaveStatus:hoursRule+'从 '+Number(r.annualDays.toFixed(2))+' 个工作日中扣除 '+r.leaveDays+' 天带薪年假，减少 '+Number((r.workHours-r.leaveHours).toFixed(2))+' 小时。';
   let metrics=[
     ['guaranteed','保证税前年薪',r.guaranteed,r.fixed===null?'待补充固定工资':r.guaranteed===null?'已知固定年薪 '+fmt(r.fixed):o.status==='书面'||o.status==='口头'?'已确认录入':'按录入估算','固定工资 '+fmt(r.fixed)+' ＋ 保底奖金 '+fmt(r.guaranteedBonus)],
     ['target','目标税前年包',r.targetPackage,r.target===null?'待补充奖金或目标薪数':(employmentYear===2?'按第二年保底与绩效假设':'按首年绩效与签字费选项'),'目标经常性现金 '+fmt(r.target)+' ＋ 签字费 '+fmt(r.sign)+' ＋ 补贴、额外奖金和股权估值。'+(o.bonusMode==='factor'?' 按绩效系数计算的奖金 '+fmt(r.factorTarget)+'，其中超过保底的部分计为浮动。':'')],
@@ -339,8 +350,10 @@ function renderResults() {
     ['all-in','税前现金＋股权',r.cashWithEquity,r.equity===null?'待填写年度股权估值':'本情景合计','本情景税前现金 '+fmt(r.cash)+' ＋ 年度股权估值 '+fmt(r.equity)+'。没有股权时可填写 0。'],
     ['net','预计税后年收入',r.net,netStatus,'估算 · '+r.taxMethod+'。本情景税前现金 '+fmt(r.cash)+' − 个人社保 '+fmt(r.social)+' − 个人公积金 '+fmt(r.fund)+' − 个税 '+fmt(r.tax)+'。综合计税 '+fmt(r.merged)+'，可用单独计税方案 '+fmt(r.split)+'。计税扣除：基本减除费用 '+fmt(r.basicDeduction)+' ＋ 个人社保 '+fmt(r.social)+' ＋ 可税前扣除的个人公积金 '+fmt(r.deductibleFund)+' ＋ 专项附加扣除 '+(r.deduction===null?'未填写，本次按 0 计':fmt(r.deduction))+'，合计 '+fmt(r.taxableDeductions)+'。并入计税的超限单位公积金 '+fmt(r.taxableCompanyFund)+'，单独计税奖金 '+fmt(r.splitBonus)+'，综合所得应纳税所得额 '+fmt(r.comprehensiveTaxable)+'。'],
     ['monthly','每月税后收入',r.monthly,'年均','预计税后年收入 ÷ 12。'],
-    ['hourlyCash','税前现金时薪',r.hourlyCash,r.workHours===null?'待填写有效工作时间':'按 '+r.workHours.toLocaleString('zh-CN',{maximumFractionDigits:1})+' 小时/年','本情景税前现金 ÷ 年工时。年工时＝每天开始到结束的时长 × 每周工作天数 × 52。'],
-    ['hourlyNet','税后到手时薪',r.hourlyNet,r.workHours===null?'待填写有效工作时间':'按当前情景税后现金','本情景税后到手现金 ÷ 年工时。工作时段包含午休，全年按 52 周折算。'],
+    ['hourlyCash','税前现金时薪',r.hourlyCash,workStatus,'税前现金 ÷ 年工时。'+hoursRule],
+    ['hourlyNet','税后到手时薪',r.hourlyNet,workStatus,'税后到手现金 ÷ 年工时。'+hoursRule],
+    ['hourlyCashLeave','税前现金时薪（休满年假）',r.hourlyCashLeave,leaveStatus,'税前现金 ÷ 休假后年工时。'+leaveRule],
+    ['hourlyNetLeave','税后到手时薪（休满年假）',r.hourlyNetLeave,leaveStatus,'税后到手现金 ÷ 休假后年工时。'+leaveRule],
     ['companyFund','公司公积金',r.companyFund,r.companyFund===null?'缴费基数待确认':'每年 · 估算','公积金月基数 '+fmt(r.fundBase,'元')+' × 单位比例 × 12。'+(p?.range?'当地参考比例 '+p.range+'。':'')],
     ['totalFund','公积金总积累',r.totalFund,'含公司与个人','个人 '+fmt(r.fund)+' ＋ 单位 '+fmt(r.companyFund)+'。单列为资产积累。'],
     ['remaining','税后剩余现金',r.remaining,r.costs===null?'待补充生活成本':'扣除生活成本','税后现金 − 年租金 '+fmt(r.rent)+' − 其他年生活费 '+fmt(r.living)+'。'],
@@ -799,7 +812,7 @@ function download(filename,body,type) {
 $('json').onclick=()=>download('offer-desk.json',encode(offers),'application/json');
 $('csv').onclick=()=>{
   const results=offers.map(o=>resultFor(o));
-  const records=[['指标（元）',...offers.map(name)],['入职年度',...offers.map(()=>employmentYear===2?'第二年':'首年')],['计算情景',...offers.map(()=>scenarios[scenario])],['政策年度',...offers.map(()=>YEAR)],...rows.map(([k,label])=>[label,...results.map(r=>r[k]==null?'':Math.round(r[k]))])];
+  const records=[['指标（元）',...offers.map(name)],['入职年度',...offers.map(()=>employmentYear===2?'第二年':'首年')],['计算情景',...offers.map(()=>scenarios[scenario])],['政策年度',...offers.map(()=>YEAR)],['当年年假（天）',...results.map(r=>r.leaveDays??'')],...rows.map(([k,label])=>[label,...results.map(r=>r[k]==null?'':hourlyFields.has(k)?Number(r[k].toFixed(2)):Math.round(r[k]))])];
   download('offer-comparison.csv','\uFEFF'+records.map(r=>r.map(csvCell).join(',')).join('\r\n'),'text/csv;charset=utf-8');
 };
 $('import').onclick=()=>$('file').click();
@@ -844,14 +857,14 @@ $('work-time-options').innerHTML=Array.from({length:96},(_,index)=>{
 renderYears();full();
 window.addEventListener('storage',event=>{
   if(readOnly||event.key!=='offer-desk-v1'||!event.newValue)return;
-  offers=loadOffers();
+  offers=openLocalOffers();
   if(!current())active=offers[0].id;
   full();
 });
 window.addEventListener('pageshow',event=>{
   if(!event.persisted)return;
   if(readOnly){location.reload();return;}
-  offers=loadOffers();
+  offers=openLocalOffers();
   cityCosts=cityCostDefaults();
   if(!offers.some(o=>o.id===active))active=offers[0].id;
   full();

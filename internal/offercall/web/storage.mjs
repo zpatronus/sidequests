@@ -1,3 +1,4 @@
+import {OFFER_VERSION} from './migrations.mjs';
 import {cityName} from './cities.mjs';
 export {cityName} from './cities.mjs';
 import {cityCostReferences} from './data/city-costs.mjs';
@@ -19,11 +20,48 @@ export function writeSetting(name,value) {
   localStorage.setItem(key+'-'+name,value);
   if(name==='city-rent'||name==='city-living')markChanged();
 }
-export function loadOffers() {
-  try {
-    return decode(localStorage.getItem(key));
-  }catch{return [prefillNumbers({...defaults,id:'starter-offer'})];}
+function parseLocal(raw) {
+  const data=JSON.parse(raw.replace(/^\uFEFF/,''));
+  const offers=decode(data);
+  return {data,offers};
 }
+
+export function loadOffers() {
+  const raw=localStorage.getItem(key);
+  if(raw===null)return [prefillNumbers({...defaults,id:'starter-offer'})];
+  const {data,offers}=parseLocal(raw);
+  if(data.version!==OFFER_VERSION)writeOffers(offers);
+  return offers;
+}
+
+export function openLocalOffers() {
+  try {
+    return loadOffers();
+  } catch(error) {
+    const panel=document.createElement('main');
+    panel.className='shell intro';
+    const title=document.createElement('h1');
+    title.textContent='无法打开本机存档';
+    const message=document.createElement('p');
+    message.textContent='请下载原始存档并刷新页面，检查浏览器版本和存储空间后重试。';
+    panel.append(title,message);
+    document.body.replaceChildren(panel);
+    const raw=readRawOffers();
+    if(raw!==null){
+      const link=document.createElement('a');
+      link.href=URL.createObjectURL(new Blob([raw],{type:'application/json'}));
+      link.download='offer-desk-recovery.json';
+      link.textContent='下载原始存档';
+      panel.append(link);
+    }
+    throw error;
+  }
+}
+
+function readRawOffers() {
+  try {return localStorage.getItem(key);} catch {return null;}
+}
+
 export function appendSharedOffers(selected) {
   const raw=localStorage.getItem(key);
   const local=raw===null?[]:decode(raw);
@@ -37,10 +75,19 @@ export function appendSharedOffers(selected) {
   try {writeSetting('active',imported.active);} catch { /* The copies are already saved. */ }
 }
 export function writeOffers(offers) {
+  const raw=localStorage.getItem(key);
   const data=encode(offers);
-  if(localStorage.getItem(key)===data)return;
+  if(raw===data)return;
+  // A different tab may have installed a newer or unreadable save.
+  if(raw!==null)parseLocal(raw);
   localStorage.setItem(key,data);
-  markChanged();
+  try {
+    markChanged();
+  } catch(error) {
+    if(raw===null)localStorage.removeItem(key);
+    else localStorage.setItem(key,raw);
+    throw error;
+  }
 }
 function markChanged() {
   localStorage.setItem(key+'-cloud-pending',Date.now()+':'+Math.random());

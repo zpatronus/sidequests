@@ -206,13 +206,13 @@ test('年度股权、补贴和额外奖金单列，股权只增加现金与股�
   assert.equal(calculate(o,'fixed').cashWithEquity,560000);
 });
 
-test('仅接受当前版本的备份',()=>{
+test('拒绝未知版本，支持当前版本的备份',()=>{
   const offers=[{id:'sample',notes:'第一行\n\n第二行'}];
-  for(const version of [1,3,undefined]){
-    assert.throws(()=>decode(JSON.stringify({version,offers})),/仅支持 v2/);
+  for(const version of [0,4,undefined]){
+    assert.throws(()=>decode(JSON.stringify({version,offers})),/版本/);
   }
   assert.deepEqual(decode('\uFEFF'+encode(offers)),offers);
-  assert.equal(JSON.parse(encode(offers)).version,2);
+  assert.equal(JSON.parse(encode(offers)).version,3);
 });
 
 test('公积金默认按 12%，上海拆成普通与补充，手填比例优先',()=>{
@@ -229,13 +229,13 @@ test('公积金默认按 12%，上海拆成普通与补充，手填比例优先'
 test('工作时薪默认按 975，支持跨午夜、调整天数和缺失输入',()=>{
   const o=offer({base:'5万',guaranteed:'0',variable:'0'});
   const standard=calculate(o);
-  assert.equal(standard.workHours,2600);
-  close(standard.hourlyCash,600000/2600);
-  close(standard.hourlyNet,standard.net/2600);
+  assert.equal(standard.workHours,2480);
+  close(standard.hourlyCash,600000/2480);
+  close(standard.hourlyNet,standard.net/2480);
   const overnight=calculate({...o,workStart:'22:00',workEnd:'06:00',workDays:'4+1'});
-  assert.equal(overnight.workHours,2080);
+  assert.equal(overnight.workHours,1984);
   const exact=calculate({...o,workStart:'9:07',workEnd:'18:42'});
-  close(exact.workHours,575/60*5*52);
+  close(exact.workHours,575/60*248);
   assert.equal(calculate({...o,workStart:'09:67'}).workHours,null);
   assert.equal(calculate({...o,workStart:''}).hourlyCash,null);
   assert.equal(calculate({...o,workDays:'8'}).hourlyNet,null);
@@ -282,5 +282,22 @@ test('全部目录城市在无手填缴费参数时可以自动测算',()=>{
       assert.ok(result.fundBase>=policy.fund[0] && result.fundBase<=policy.fund[1],name);
       assert.equal(result.partialNet,null,name);
     }
+  }
+});
+
+test('带薪年假按入职年度扣工时，兼容半天和美国工时',()=>{
+  const o=offer({base:'5万',guaranteed:'0',variable:'0',firstYearLeave:'5.5',secondYearLeave:'15'});
+  const first=calculate(o);
+  assert.equal(first.leaveHours,2425);
+  close(first.hourlyCashLeave,first.cash/2425);
+  close(first.hourlyNetLeave,first.net/2425);
+  assert.equal(calculate(o,'target',{employmentYear:2}).leaveHours,2330);
+  assert.equal(calculate({...o,workDays:'5.5'}).annualDays,274);
+  assert.equal(calculate({...o,city:'Seattle'}).annualDays,260);
+  for(const firstYearLeave of ['-1','248','999','abc']){
+    const r=calculate({...o,firstYearLeave});
+    assert.equal(r.hourlyCashLeave,null);
+    assert.equal(r.hourlyNetLeave,null);
+    assert.equal(r.hourlyNet,first.hourlyNet);
   }
 });

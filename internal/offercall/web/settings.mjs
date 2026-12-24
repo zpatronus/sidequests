@@ -5,10 +5,10 @@ import {CITY_CHOICES,isUSCity} from './cities.mjs';
 import {invalidNumber} from './numbers.mjs';
 import {CITY_REFERENCES,POLICIES} from './data/city-policies.mjs';
 import {calculate,numeric,policyFor} from './model.mjs';
-import {cityCostFields,cityCostOverrides,cityCostSettings,cityName,loadOffers,readSetting,writeOffers,writeSetting} from './storage.mjs';
+import {cityCostFields,cityCostOverrides,cityCostSettings,cityName,openLocalOffers,readSetting,writeOffers,writeSetting} from './storage.mjs';
 
 const $=id=>document.getElementById(id);
-const offers=loadOffers();
+const offers=openLocalOffers();
 const cityCosts=Object.fromEntries(cityCostFields.map(field=>[field,cityCostOverrides(field)]));
 const fieldGroups=[
   ['缴纳地点',['payCity']],
@@ -125,7 +125,7 @@ function fallback(offer,key){
 function writeField(key,value){
   const offer=selected();
   try {
-    const latest=loadOffers();
+    const latest=openLocalOffers();
     const index=latest.findIndex(item=>item.id===offer.id);
     if(index<0){status('该 Offer 已删除。请返回 Offer 页面。');return false;}
     latest[index]={...latest[index],[key]:key!=='payCity'&&!value.trim()?null:value};

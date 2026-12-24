@@ -5,13 +5,14 @@ export {amount} from './numbers.mjs';
 import {POLICIES} from './data/city-policies.mjs';
 import {YEAR,annualTax,bonusTax} from './policy.mjs';
 
-const OFFER_VERSION=2;
+import {OFFER_VERSION,migrateSave} from './migrations.mjs';
 const contributionFields=[
   'fundRate','fundBase','employerFund','supplement','employerSupplement',
   'socialBase','socialRate','employerSocial','socialFixed',
 ];
 
 export const numeric = {
+  firstYearLeave:'首年年假（天）', secondYearLeave:'次年年假（天）',
   workDays:'每周工作天数', base:'税前月 Base', months:'固定工资月数', guaranteed:'保底奖金', variable:'目标浮动奖金',
   hr:'HR 报出年包', sign:'签字费', fundRate:'公积金比例 %', rent:'月租金', living:'其他月生活费',
   targetMonths:'总目标薪数（含固定与奖金）', expected:'向 HR 报出的期望年包', personal:'个人预估年包',
@@ -25,7 +26,7 @@ export const numeric = {
 };
 export const strings = ['workStart','workEnd','firstYearSpecial','secondGu','bonusMode','company','city','level','role','status','payCity','notes','start','approval','gu','vu','tax','qualification'];
 const choices = {firstYearSpecial:['yes','no'],secondGu:['月','元'],bonusMode:['direct','factor'],status:['预估','口头','书面'],gu:['月','元'],vu:['月','元'],tax:['自动优化','单独计税','并入综合所得'],qualification:['待确认','符合且本年度未使用','不符合或已使用']};
-export const defaults = {workStart:'09:00',workEnd:'19:00',workDays:'5',firstYearSpecial:'no',months:'12',status:'预估',gu:'月',vu:'月',tax:'自动优化',qualification:'待确认',year:String(YEAR)};
+export const defaults = {workStart:'09:00',workEnd:'19:00',workDays:'5',firstYearLeave:'0',secondYearLeave:'0',firstYearSpecial:'no',months:'12',status:'预估',gu:'月',vu:'月',tax:'自动优化',qualification:'待确认',year:String(YEAR)};
 export const sum = (...values) => values.some(v=>v===null) ? null : values.reduce((a,b)=>a+b,0);
 const multiply = (a,b) => a === 0 || b === 0 ? 0 : a === null || b === null ? null : a*b;
 export function prefillNumbers(offer) {
@@ -52,12 +53,17 @@ export function minutesOfDay(input) {
   const [hours,minutes]=time.split(':').map(Number);
   return hours*60+minutes;
 }
-function annualWorkHours(offer) {
+function workSchedule(offer,usOffer,second) {
   const start=minutesOfDay(offer.workStart??defaults.workStart);
   const end=minutesOfDay(offer.workEnd??defaults.workEnd);
   const days=amount(offer.workDays??defaults.workDays);
-  if(start===null||end===null||start===end||days===null||days<=0||days>7)return null;
-  return ((end-start+1440)%1440)/60*days*52;
+  const dailyHours=start===null||end===null||start===end?null:((end-start+1440)%1440)/60;
+  const annualDays=days>0&&days<=7 ? (usOffer?days*52:365-(7-days)*52-13) : null;
+  const raw=second?offer.secondYearLeave:offer.firstYearLeave;
+  const leaveDays=String(raw??'').trim()?amount(raw):0;
+  const workHours=dailyHours&&annualDays>0?dailyHours*annualDays:null;
+  const leaveHours=workHours&&leaveDays!==null&&leaveDays<annualDays?dailyHours*(annualDays-leaveDays):null;
+  return {workHours,leaveHours,leaveDays,annualDays};
 }
 export function calculate(o, scenario='target', {employmentYear=1, includeSign=scenario!=='guarantee', cnyToUSD=null}={}) {
   const second=employmentYear===2;
@@ -151,7 +157,9 @@ export function calculate(o, scenario='target', {employmentYear=1, includeSign=s
     ? annualTax(taxableCash-basicDeduction-(social??0)-(deductibleFund??0)-(deduction??0))
     : null;
   const partialNet = partialTax===null ? null : cash-partialTax-(social??0)-(fund??0);
-  const workHours=annualWorkHours(o);
+  const {workHours,leaveHours,leaveDays,annualDays}=workSchedule(o,usOffer,second);
+  const hourlyCashLeave=leaveHours===null||cash===null?null:cash/leaveHours;
+  const hourlyNetLeave=leaveHours===null||net===null?null:net/leaveHours;
   const hourlyCash=workHours===null || cash===null ? null : cash/workHours;
   const hourlyNet=workHours===null || net===null ? null : net/workHours;
   const rent = multiply(n('rent'),12), living = multiply(n('living'),12);
@@ -183,16 +191,17 @@ export function calculate(o, scenario='target', {employmentYear=1, includeSign=s
     o.tax==='单独计税' && !canSplit?'单独计税条件尚未满足，本情景暂按并入综合所得估算。':'',
     '按完整年度测算，入职日和试用期仅记录。单位社保参考值含养老、医疗、失业，医疗按当地含生育口径；工伤等差异可手填覆盖。',
   ].filter(Boolean);
-  return {base,fixed,factorTarget,guaranteedBonus,guaranteed,variable,target,targetPackage:sum(target,sign??0,subsidy??0,extra??0,equity??0),cash,cashWithEquity,sign,equity,subsidy,extra,personalRate,personalExtra,companyRate,companyExtra,socialBase,medicalBase,unemploymentBase,fundBase,fund,companyFund,totalFund:sum(fund,companyFund),social,companySocial,merged,split,tax,taxMethod:useSplit?'全年一次性奖金单独计税':'并入综合所得',deductibleFund,taxableCompanyFund,basicDeduction,deduction,taxableDeductions,splitBonus,comprehensiveTaxable,net,partialNet,usTaxYear,usTax,workHours,hourlyCash,hourlyNet,monthly:multiply(net,1/12),rent,living,costs,remaining,warnings:warnings.slice(0,3),assumptions};
+  assumptions.push(usOffer?'年工时按每周工作天数 × 52 周估算。':'年工作日按 365 天减去 52 周的休息日和 13 天法定节假日估算。');
+  if(leaveHours!==null)assumptions.push('当年带薪年假 '+leaveDays+' 天，休满后全年工作 '+Number(leaveHours.toFixed(2))+' 小时。');
+  return {base,fixed,factorTarget,guaranteedBonus,guaranteed,variable,target,targetPackage:sum(target,sign??0,subsidy??0,extra??0,equity??0),cash,cashWithEquity,sign,equity,subsidy,extra,personalRate,personalExtra,companyRate,companyExtra,socialBase,medicalBase,unemploymentBase,fundBase,fund,companyFund,totalFund:sum(fund,companyFund),social,companySocial,merged,split,tax,taxMethod:useSplit?'全年一次性奖金单独计税':'并入综合所得',deductibleFund,taxableCompanyFund,basicDeduction,deduction,taxableDeductions,splitBonus,comprehensiveTaxable,net,partialNet,usTaxYear,usTax,workHours,leaveHours,leaveDays,annualDays,hourlyCashLeave,hourlyNetLeave,hourlyCash,hourlyNet,monthly:multiply(net,1/12),rent,living,costs,remaining,warnings:warnings.slice(0,3),assumptions};
 }
 export function encode(offers) {return JSON.stringify({version:OFFER_VERSION,offers},null,2);}
 export function decode(raw,{maxOffers=Infinity}={}) {
-  const data=JSON.parse(typeof raw==='string'?raw.replace(/^﻿/,''):raw);
+  const data=typeof raw==='string'?JSON.parse(raw.replace(/^﻿/,'')):raw;
   if (!Array.isArray(data?.offers) || !data.offers.length) throw Error('请选择有效的 Offer Desk JSON 备份。');
-  if (data.version!==OFFER_VERSION) throw Error('仅支持 v'+OFFER_VERSION+' 的 Offer Desk JSON 备份。');
   if (data.offers.length>maxOffers) throw Error('备份文件最多可包含 '+maxOffers+' 份 Offer。');
   const ids=new Set();
-  return data.offers.map(offer=>{
+  return migrateSave(data).offers.map(offer=>{
     if (!offer || typeof offer.id!=='string' || !offer.id || ids.has(offer.id)) throw Error('Offer 标识无效或重复。');
     ids.add(offer.id);
     const clean={...offer};
