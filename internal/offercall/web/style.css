@@ -298,3 +298,19 @@ dialog::backdrop{background:#0009}
 #save-error { color: var(--danger); }
 #save-selected:disabled { opacity: .5; cursor: default; }
 #saved-dialog a { color: var(--on-accent); background: var(--accent); }
+
+.money-hint:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.money-hint button {
+  padding: 2px 5px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

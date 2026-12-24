@@ -1,3 +1,4 @@
+import {attachMoneyHint} from './money-hint.mjs';
 import {supportsUSFederalYear} from './us-tax.mjs';
 import {bonusUnits,currencySession,isMoneyField,usdInput,usdToRmb} from './currency.mjs';
 import {findCities,isUSCity} from './cities.mjs';
@@ -152,7 +153,7 @@ function renderFields() {
   const yearFields=special
     ? group('首年',guarantee+hr)+group('第二年',secondGuarantee)
     : '';
-  $('fields').innerHTML=group('基本信息',f('company',{label:'公司名称'})+'<div class="city-field">'+f('city',{label:'工作城市',placeholder:'点击选择或输入城市'})+'<button type="button" id="city-defaults" aria-haspopup="dialog" hidden>查看城市默认值</button></div>'+f('status',{label:'Offer 状态',options:empty('未知','预估','口头','书面')}))+
+  $('fields').innerHTML=group('基本信息',f('company',{label:'公司名称'})+'<div class="city-field">'+f('city',{label:'工作城市',placeholder:'点击选择或输入城市'})+'<button type="button" id="city-defaults" aria-haspopup="dialog" hidden>填入该城市的房租和生活费</button></div>'+f('status',{label:'Offer 状态',options:empty('未知','预估','口头','书面')}))+
     group('薪资信息',f('base',{placeholder:usdQuote?'如 8000':'如 5.5万'})+f('months',{placeholder:'未知'})+mode+f('sign',{label:'首年签字费',placeholder:'选填'})+specialControl+sharedBonus+(special?'':guarantee+hr))+
     yearFields+
     group('工作时间',f('workStart',{label:'开始时间',type:'time'})+f('workEnd',{label:'结束时间',type:'time'})+f('workDays',{placeholder:'如 5'}))+
@@ -172,6 +173,9 @@ function renderFields() {
     group('报价与薪资',f('targetMonths',{placeholder:'如 18，保底未知可留空'})+f('equity')+f('subsidy')+f('extra'))+
     group('岗位与进度',f('role',{label:'岗位'})+f('level',{label:'职级'})+f('start',{label:'入职日期',type:'date'})+f('probation')+f('probationRate')+f('approval',{label:'审批状态',options:empty('待确认','需要审批','无需审批','审批通过')}))+
     '</details>';
+  if(!readOnly&&!usdQuote){
+    for(const input of $('fields').elements)attachMoneyHint(input,input.name);
+  }
   refreshCityDefaults();
   $('notes').value=o.notes||'';
   $('notes').readOnly=readOnly;

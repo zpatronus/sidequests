@@ -1,3 +1,4 @@
+import {attachMoneyHint} from './money-hint.mjs';
 import {startCloud} from './cloud.mjs';
 import {confirmReset} from './dialogs.mjs';
 import {cityCostReferences} from './data/city-costs.mjs';
@@ -157,6 +158,7 @@ function renderOverride(offer,key) {
   const defaultValue=fallback(offer,key);
   input.placeholder=defaultValue==null?'暂无默认值':'默认 '+defaultValue;
   label.append(input);
+  attachMoneyHint(input,key);
   const reset=document.createElement('button');
   reset.type='button';
   reset.className='reset-field';
