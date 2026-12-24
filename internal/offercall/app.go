@@ -7,14 +7,17 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"log"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -52,7 +55,11 @@ func newHandler(ctx context.Context, projectURL, key string, client *http.Client
 	configured := err == nil && u.Host != "" && u.Scheme == "https" &&
 		u.User == nil && u.RawQuery == "" && u.Fragment == "" && (u.Path == "" || u.Path == "/") && key != ""
 	if configured && ctx.Done() != nil {
-		go db.cleanExpiredSaves(ctx)
+		cleanup := db
+		cleanupClient := *client
+		cleanupClient.Timeout = 30 * time.Second
+		cleanup.client = &cleanupClient
+		go cleanup.cleanExpiredSaves(ctx)
 	}
 	mux := http.NewServeMux()
 	api := http.NewServeMux()
@@ -111,17 +118,22 @@ func (db store) deleteExpiredSaves(ctx context.Context, now time.Time) error {
 }
 
 func (db store) request(ctx context.Context, method, table string, query url.Values, data any, prefer string, result any) error {
+	// Only return controlled diagnostics. Transport errors can contain share URLs.
+	start := time.Now()
+	failure := func(reason string) error {
+		return fmt.Errorf("%s %s elapsed=%s", method, reason, time.Since(start).Round(time.Millisecond))
+	}
 	var body io.Reader
 	if data != nil {
 		payload, err := json.Marshal(data)
 		if err != nil {
-			return err
+			return failure("encode_failed")
 		}
 		body = bytes.NewReader(payload)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, db.base+table+"?"+query.Encode(), body)
 	if err != nil {
-		return err
+		return failure("invalid_request")
 	}
 	req.Header.Set("apikey", db.key)
 	if strings.HasPrefix(db.key, "eyJ") {
@@ -133,16 +145,38 @@ func (db store) request(ctx context.Context, method, table string, query url.Val
 	if prefer != "" {
 		req.Header.Set("Prefer", prefer)
 	}
-	resp, err := db.client.Do(req)
+	var stage atomic.Value
+	stage.Store("connect")
+	trace := &httptrace.ClientTrace{
+		GotConn: func(httptrace.GotConnInfo) { stage.Store("write_request") },
+		WroteRequest: func(info httptrace.WroteRequestInfo) {
+			if info.Err == nil {
+				stage.Store("wait_response")
+			}
+		},
+		GotFirstResponseByte: func() { stage.Store("read_headers") },
+	}
+	resp, err := db.client.Do(req.WithContext(httptrace.WithClientTrace(ctx, trace)))
 	if err != nil {
-		return err
+		reason := "transport_error"
+		switch {
+		case errors.Is(ctx.Err(), context.Canceled):
+			reason = "caller_canceled"
+		case errors.Is(err, context.DeadlineExceeded):
+			reason = "timeout"
+		case errors.Is(err, context.Canceled):
+			reason = "canceled"
+		}
+		return failure(fmt.Sprintf("%s stage=%s", reason, stage.Load()))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("Supabase %s %s returned HTTP %d", method, table, resp.StatusCode)
+		return failure(fmt.Sprintf("HTTP %d", resp.StatusCode))
 	}
 	if result != nil {
-		return json.NewDecoder(resp.Body).Decode(result)
+		if err := json.NewDecoder(resp.Body).Decode(result); err != nil {
+			return failure("response_read_failed")
+		}
 	}
 	return nil
 }

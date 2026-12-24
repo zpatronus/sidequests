@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -111,5 +113,30 @@ func TestDeleteExpiredSavesRequiresStaleUpdateAndShareVisit(t *testing.T) {
 	db := store{base: "https://supabase.test/rest/v1/", key: "test", client: client}
 	if err := db.deleteExpiredSaves(context.Background(), now); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type failingTransport struct{ err error }
+
+func (f failingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, f.err
+}
+
+func TestStorageErrorsExcludePrivateData(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{context.DeadlineExceeded, "timeout"},
+		{context.Canceled, "canceled"},
+		{errors.New("private transport details"), "transport_error"},
+	} {
+		db := store{base: "https://private.test/", key: "private-key", client: &http.Client{Transport: failingTransport{tc.err}}}
+		for _, method := range []string{"POST", "GET", "PATCH", "DELETE"} {
+			err := db.request(context.Background(), method, saves, url.Values{"uuid": {"eq.private-share"}}, "private-body", "", nil)
+			if err == nil || !strings.HasPrefix(err.Error(), method+" "+tc.want+" stage=connect elapsed=") || strings.Contains(err.Error(), "private") {
+				t.Errorf("unexpected diagnostic for %s: %v", method, err)
+			}
+		}
 	}
 }
